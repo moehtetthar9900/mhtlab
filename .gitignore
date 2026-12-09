@@ -1,0 +1,32 @@
+# --- secrets: never commit -----------------------------------------------
+.lab_token
+*.token
+.env
+.env.*
+cert.pem
+*.pem
+*.key
+credentials-*.json
+
+# --- python --------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# --- runtime / logs ------------------------------------------------------
+*.log
+logs/
+runs/
+*.sqlite
+*.db
+reports/*.json
+!reports/.gitkeep
+
+# --- editors / OS --------------------------------------------------------
+.DS_Store
+.idea/
+.vscode/
+*.swp

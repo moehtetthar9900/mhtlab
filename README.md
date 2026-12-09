@@ -1,0 +1,138 @@
+# MHT Lab
+
+A single-file Flask console for **authorised** load / auth testing against sites you own.
+No build step, no database, no external services — one Python file, one port, one token.
+
+![dashboard](screenshots/dashboard.png)
+
+---
+
+## What it is
+
+`MHTLab.py` is one self-contained Flask app (~1.3k lines, UI embedded) that gives you:
+
+| Panel | What it does |
+|---|---|
+| **HTTP flood** | N worker threads, keep-alive socket pool, live RPS / P50 / P95 / status-code histogram |
+| **Slowloris** | Half-open connections — measures how well the target times out idle sockets |
+| **Connection exhaustion** | Opens sockets without completing the handshake |
+| **Mixed** | Rotates all of the above |
+| **Brute force** | Dictionary / password-spray / credential-stuffing against a login form, with automatic CSRF token harvesting (Yii2, Laravel, Django, Rails, Flask-WTF) |
+| **Probe** | `POST /api/probe` — single request, returns status + latency. No load. |
+
+Everything streams to the browser through a 700 ms stats sampler, so the numbers move while the
+run is in progress. State is bounded (`deque(maxlen=...)`) — memory does not grow with run length.
+
+---
+
+## Quick start
+
+```bash
+pip3 install flask requests
+
+# local only, no token
+python3 MHTLab.py                 # -> http://127.0.0.1:8080
+
+# with a shared secret (required before exposing it through a tunnel)
+LAB_TOKEN=$(openssl rand -hex 16) python3 MHTLab.py
+```
+
+Open `http://127.0.0.1:8080`, paste the token into the **Access token** box (stored in
+`localStorage` per origin), then fill in a target and press **EXECUTE**.
+
+> The app binds to `127.0.0.1` on purpose. Do not change it to `0.0.0.0` — that turns a
+> private tool into an open relay on whatever network you happen to be on.
+
+---
+
+## Repository layout
+
+```
+MHTLab.py                 the whole application
+restore.sh                one-command bootstrap on a fresh machine
+requirements.txt
+
+deploy/mac/               laptop deployment: local Flask + Cloudflare Tunnel
+  setup.sh                one-time: tunnel create + DNS route
+  up.sh                   daily: token, venv check, caffeinate, run both processes
+  GUIDE.md
+
+deploy/vps/               server deployment: systemd + tunnel, always-on
+  setup.sh                python, venv, /opt/mhtlab, systemd unit, token
+  tunnel.sh               cloudflared install + config migration + service
+  GUIDE.md
+
+docs/
+  ARCHITECTURE.md         how the request engine and stats pipeline work
+  FINDINGS.md             measurements taken against the reference target
+  SECURITY-REPORT.md      external audit of the reference target
+  mhtlab-guide.html       printable operator guide
+
+screenshots/
+```
+
+Two deployment modes, same code:
+
+| | Mac + tunnel | VPS + tunnel |
+|---|---|---|
+| Survives laptop sleep | ✗ | ✓ |
+| Upload bandwidth | home line | 1 Gbps |
+| Setup | `setup.sh` once, `up.sh` daily | `setup.sh` + `tunnel.sh` once |
+| Cost | 0 | ~$4/mo |
+
+The Cloudflare Tunnel is interchangeable between them — DNS and Access policy stay put, only the
+machine running `cloudflared` changes. Never run both at the same time; Cloudflare will round-robin.
+
+---
+
+## Security model
+
+The dashboard is a control panel that fires real traffic. Treat the URL like a password.
+
+1. **`LAB_TOKEN`** — every `/api/*` call must carry `X-Lab-Token`. Empty token = no auth, so only
+   acceptable on loopback.
+2. **Cloudflare Access** — put an email-OTP policy in front of the hostname. Free plan covers 50 users.
+3. **Loopback bind** — `host="127.0.0.1"`. The tunnel dials *out*; no inbound port is ever opened.
+4. **Bypass cache** for the dashboard hostname. A cached `/api/stats` returns stale numbers.
+5. **Rotate the token** after it appears in a screenshot or a shared terminal.
+
+---
+
+## Rules of use
+
+This tool sends traffic that is indistinguishable from an attack. Use it only where you have
+written permission — your own domain, or a client who asked you to.
+
+- Never point it at a third party, including "just to see".
+- Hosting providers (Vultr, DigitalOcean, OVH) treat sustained floods as abuse regardless of
+  ownership. Notify support before a run longer than a few minutes.
+- Residential ISPs will rate-limit you before the target notices. Measure from a VPS if you want
+  numbers that reflect the server rather than your uplink.
+
+---
+
+## မြန်မာလို အကျဉ်း
+
+```bash
+# ၁။ လိုအပ်တာ တင်
+pip3 install flask requests
+
+# ၂။ run (token ပါ)
+LAB_TOKEN=$(openssl rand -hex 16) python3 MHTLab.py
+#    → http://127.0.0.1:8080
+
+# ၃။ browser မှာ ဖွင့် → token paste → target ထည့် → EXECUTE
+```
+
+- **Mac မှာ ၂၄ နာရီ run** ချင်ရင် → `deploy/mac/GUIDE.md`
+- **VPS မှာ အမြဲ run** ချင်ရင် → `deploy/vps/GUIDE.md`
+- **အသစ်တစ်ခုမှာ ပြန်တင်** ချင်ရင် → `./restore.sh`
+- **တိုင်းတာချက်တွေ** (capacity, 10 rps ceiling, 445 ms page) → `docs/FINDINGS.md`
+
+> ဒီ tool က ကိုယ့် site အတွက်ပဲ။ ခွင့်ပြုချက် မ ရှိတဲ့ site ကို မ ထိပါနဲ့။
+
+---
+
+## License
+
+Private / unpublished. Not for redistribution.

@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MHT Lab — အသုံးပြုလမ်းညွှန်</title>
+<style>
+  :root{
+    --bg:#f7f8fa; --card:#ffffff; --line:#e3e6ec; --txt:#1a1d24; --dim:#5f6779;
+    --red:#d92d4b; --redsoft:#fdeef1; --green:#0f8a5f; --greensoft:#e9f7f1;
+    --amber:#9a6200; --ambersoft:#fdf4e3; --blue:#2563eb; --bluesoft:#eaf0fe;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--txt);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Padauk","Noto Sans Myanmar",sans-serif;
+    font-size:15px; line-height:1.75; padding:32px 20px 80px;
+  }
+  .wrap{max-width:900px;margin:0 auto}
+  header{margin-bottom:28px;padding-bottom:20px;border-bottom:2px solid var(--line)}
+  h1{font-size:27px;letter-spacing:-.4px;line-height:1.35}
+  h1 span{color:var(--red)}
+  .sub{color:var(--dim);font-size:13.5px;margin-top:6px}
+  h2{font-size:19px;margin:38px 0 12px;padding-bottom:7px;border-bottom:1px solid var(--line)}
+  h2 .num{color:var(--red);font-weight:700;margin-right:9px;font-variant-numeric:tabular-nums}
+  h3{font-size:16px;margin:24px 0 8px}
+  p{margin:10px 0}
+  ul,ol{margin:10px 0 10px 22px}
+  li{margin:5px 0}
+  code{background:#eef1f6;padding:1.5px 6px;border-radius:4px;
+       font-family:ui-monospace,Menlo,monospace;font-size:13px;color:#2d3446}
+  pre{background:#1c2029;color:#e6e9f2;padding:14px 16px;border-radius:8px;
+      overflow-x:auto;font-family:ui-monospace,Menlo,monospace;font-size:12.5px;line-height:1.65;margin:12px 0}
+  pre code{background:none;color:inherit;padding:0;font-size:inherit}
+  table{width:100%;border-collapse:collapse;margin:14px 0;font-size:13.5px}
+  th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}
+  th{background:#eef1f6;font-weight:700;font-size:13px;color:#3d4557}
+  tbody tr:nth-child(even){background:#fbfcfe}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin:16px 0}
+  .tag{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;
+       letter-spacing:.03em;vertical-align:middle;margin-left:6px}
+  .t-red{background:var(--redsoft);color:var(--red)}
+  .t-green{background:var(--greensoft);color:var(--green)}
+  .t-amber{background:var(--ambersoft);color:var(--amber)}
+  .t-blue{background:var(--bluesoft);color:var(--blue)}
+  .note{border-left:3px solid var(--blue);background:var(--bluesoft);padding:11px 15px;border-radius:0 7px 7px 0;margin:14px 0;font-size:13.5px}
+  .warn{border-left:3px solid var(--amber);background:var(--ambersoft);padding:11px 15px;border-radius:0 7px 7px 0;margin:14px 0;font-size:13.5px}
+  .ok{border-left:3px solid var(--green);background:var(--greensoft);padding:11px 15px;border-radius:0 7px 7px 0;margin:14px 0;font-size:13.5px}
+  .flow{background:#1c2029;color:#c9d1e0;padding:18px;border-radius:9px;font-family:ui-monospace,Menlo,monospace;
+        font-size:12.5px;line-height:1.9;overflow-x:auto;margin:14px 0}
+  .flow b{color:#ff5c78}
+  .flow i{color:#5fd4a0;font-style:normal}
+  .kicker{font-size:13px;color:#3d4557;font-weight:700;margin-bottom:5px}
+  footer{margin-top:50px;padding-top:18px;border-top:1px solid var(--line);color:var(--dim);font-size:12.5px}
+  @media print{body{background:#fff;padding:0}.card{break-inside:avoid}pre{background:#f4f5f8;color:#1a1d24}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>MHT<span>_</span>LAB — အသုံးပြုလမ်းညွှန်</h1>
+  <div class="sub">Mode တစ်ခုချင်း ဘာလုပ်လဲ · ဘယ် field က ဘာအတွက်လဲ · ရလဒ် ဘယ်လိုဖတ်မလဲ</div>
+</header>
+
+<h2><span class="num">01</span>Tool က ဘယ်လို အလုပ်လုပ်လဲ</h2>
+
+<p>MHT Lab က မင်း Mac ပေါ်မှာ run တယ်။ Browser က dashboard ပဲ — အလုပ်တွေအားလုံးက Python က လုပ်တယ်။</p>
+
+<div class="flow">
+Browser (dashboard)<br>
+&nbsp;&nbsp;&nbsp;&nbsp;↓ &nbsp; <i>HTTP request</i><br>
+Local engine &nbsp;<b>:8080</b> &nbsp;(မင်း Mac)<br>
+&nbsp;&nbsp;&nbsp;&nbsp;↓ &nbsp; <i>thread တွေ ခွဲပြီး လွှတ်</i><br>
+Target &nbsp;<b>https://your-site.com</b>
+</div>
+
+<div class="note">
+<b>အရေးကြီး:</b> traffic က မင်း IP ကနေ တိုက်ရိုက် ထွက်တယ်။ Proxy မပါဘူး။ ဒါကြောင့် target က မင်း IP ကို log မှာ မြင်မယ်။
+</div>
+
+<p>Dashboard ကို <code>http://127.0.0.1:8080</code> မှာ ဖွင့်ပြီး <b>DDoS / Load</b> နဲ့ <b>Brute Force</b> ဆိုတဲ့ tab နှစ်ခု ရှိတယ်။</p>
+
+<h2><span class="num">02</span>DDoS / Load — Mode ၄ မျိုး</h2>
+
+<p>ဒီ tab က "server ကို ဘယ်လောက် ဖိနိုင်လဲ" ကို တိုင်းတာ။ Mode တစ်ခုချင်းက server ရဲ့ မတူတဲ့ အပိုင်းကို ထိခိုက်တယ်။</p>
+
+<h3>၂.၁ HTTP Flood <span class="tag t-red">Bandwidth များ</span></h3>
+
+<div class="kicker">ဘာလုပ်လဲ</div>
+<p>Thread တစ်ခုချင်းက request တစ်ခုပြီးတစ်ခု ဆက်တိုက် လွှတ်တယ်။ Response ပြန်လာတာနဲ့ နောက်တစ်ခု ချက်ချင်း လွှတ်။ ရပ်တဲ့အထိ မရပ်ဘူး။</p>
+
+<div class="kicker">ဘာ field တွေ သုံးလဲ</div>
+<table>
+  <thead><tr><th>Field</th><th>အဓိပ္ပာယ်</th><th>ဘယ်လို ရွေးမလဲ</th></tr></thead>
+  <tbody>
+    <tr><td><code>Target URL</code></td><td>ဖိတဲ့ လိပ်စာ</td><td>အပြည့် ထည့် — <code>https://site.com/</code></td></tr>
+    <tr><td><code>Method</code></td><td>GET ဒါမှမဟုတ် POST</td><td>GET — ပိုမြန်၊ bandwidth သက်သာ</td></tr>
+    <tr><td><code>Threads</code></td><td>တစ်ပြိုင်နက် request ဘယ်နှခု</td><td>၁၀ ကနေ စ၊ တဖြည်းဖြည်း တင်</td></tr>
+    <tr><td><code>Duration</code></td><td>ဘယ်နှစက္ကန့် run မလဲ</td><td><code>0</code> = STOP နှိပ်တဲ့အထိ မရပ်</td></tr>
+    <tr><td><code>POST body</code></td><td>POST နဲ့ဆိုရင် ပို့မယ့် data</td><td><code>a=1&amp;b=2</code> ပုံစံ</td></tr>
+    <tr><td><code>Cache buster</code></td><td>URL နောက်မှာ <code>?_=random</code> ထည့်</td><td>ဖွင့်ထား ✓ — CDN cache ကို ကျော်ဖို့</td></tr>
+  </tbody>
+</table>
+
+<div class="note">
+<b>Cache buster က ဘာကြောင့် အရေးကြီးလဲ:</b> မဖွင့်ထားရင် Cloudflare/CDN က သိမ်းထားတဲ့ page ကို ပြန်ပေးလိုက်တာ။ Server က ဘာမှ မလုပ်ရဘူး — ဒါဆို မင်း တိုင်းတာ အဓိပ္ပာယ် မရှိတော့ဘူး။ ဖွင့်ထားရင် request တိုင်း server ကို တကယ် ရောက်တယ်။
+</div>
+
+<div class="kicker">ဘယ်အခါ သုံးမလဲ</div>
+<p>Server ရဲ့ တကယ့် ခံနိုင်စွမ်းကို ရှာတဲ့အခါ။ ဒါက အခြေခံ mode — အများဆုံး သုံးမယ့်ဟာ။</p>
+
+<div class="kicker">ဘာ defense က တားလဲ</div>
+<p>Rate limit (429)၊ WAF၊ CDN၊ php-fpm worker pool size။</p>
+
+<hr style="border:none;border-top:1px dashed var(--line);margin:26px 0">
+
+<h3>၂.၂ Slowloris <span class="tag t-green">Bandwidth နည်း</span></h3>
+
+<div class="kicker">ဘာလုပ်လဲ</div>
+<p>Request ကို အပြည့် မပို့ဘူး။ Header တစ်ဝက်ပဲ ပို့ပြီး <b>ဆက်ပြီး စောင့်နေတယ်</b>။ ပြီးရင် ဈေးနည်းနည်း ထပ်ပို့ — <code>X-a: 1234</code> လို။ Server က "မပြီးသေးဘူး" ဆိုပြီး connection ကို ဖွင့်ထားရတယ်။</p>
+
+<p>ဒီ connection တွေ စုလာရင် server ရဲ့ connection slot အားလုံး ကုန်တယ်။ တကယ့် user တွေ ဝင်လို့ မရတော့ဘူး။</p>
+
+<div class="kicker">ဘာ field တွေ သုံးလဲ</div>
+<table>
+  <thead><tr><th>Field</th><th>အဓိပ္ပာယ်</th></tr></thead>
+  <tbody>
+    <tr><td><code>Threads</code></td><td>worker ဘယ်နှခု</td></tr>
+    <tr><td><code>Sockets/worker</code></td><td>worker တစ်ခုက connection ဘယ်နှခု ကိုင်ထားမလဲ</td></tr>
+    <tr><td><code>Duration</code></td><td>ဘယ်နှစက္ကန့်</td></tr>
+  </tbody>
+</table>
+
+<p>စုစုပေါင်း connection = <code>Threads × Sockets/worker</code>။ ဥပမာ ၃ × ၁၀ = ၃၀ connection။</p>
+
+<div class="ok">
+<b>ဒါက အိမ်က Mac နဲ့ စမ်းဖို့ အကောင်းဆုံး mode။</b> Bandwidth မစားဘူး — socket ပဲ ကိုင်ထားတာ။ ၅၀ Mbps upload နဲ့တောင် connection ထောင်နဲ့ချီ ကိုင်လို့ရတယ်။
+</div>
+
+<div class="kicker">ဘာ defense က တားလဲ</div>
+<p><code>client_header_timeout</code>၊ <code>keepalive_timeout</code> ကို လျှော့ထားတာ၊ connection limit (<code>limit_conn</code>)၊ Cloudflare။</p>
+
+<hr style="border:none;border-top:1px dashed var(--line);margin:26px 0">
+
+<h3>၂.၃ Connection Exhaustion <span class="tag t-green">Bandwidth နည်း</span></h3>
+
+<div class="kicker">ဘာလုပ်လဲ</div>
+<p>Slowloris နဲ့ ဆင်တယ်၊ ဒါပေမယ့် <b>ဘာမှ မပို့ဘူး</b>။ TCP connection ကို ဖွင့်ပြီး ဘာမှ မလုပ်ဘဲ ကိုင်ထားတယ်။</p>
+
+<p>Server ရဲ့ connection table ပြည့်တဲ့အထိ။ HTTP အလွှာကို မထိဘူး — ဒါကြောင့် WAF တချို့ မမြင်ဘူး။</p>
+
+<div class="kicker">ဘာ field တွေ သုံးလဲ</div>
+<p>Slowloris နဲ့ အတူတူ — <code>Threads</code>၊ <code>Sockets/worker</code>၊ <code>Duration</code>။</p>
+
+<div class="warn">
+<b>သတိထား:</b> ဒီ mode က မင်း Mac ရဲ့ file descriptor ကို စားတယ်။ <code>ulimit -n 65535</code> မတင်ထားရင် <code>Too many open files</code> တက်မယ်။
+</div>
+
+<div class="kicker">ဘာ defense က တားလဲ</div>
+<p><code>limit_conn</code>၊ firewall connection tracking၊ SYN cookie၊ Cloudflare။</p>
+
+<hr style="border:none;border-top:1px dashed var(--line);margin:26px 0">
+
+<h3>၂.၄ Mixed <span class="tag t-amber">ရောစပ်</span></h3>
+
+<div class="kicker">ဘာလုပ်လဲ</div>
+<p>Thread တွေကို ကျပန်း ခွဲတယ် —</p>
+<ul>
+  <li><b>၇၀%</b> → HTTP flood</li>
+  <li><b>၂၀%</b> → Connection exhaustion</li>
+  <li><b>၁၀%</b> → Slowloris</li>
+</ul>
+
+<p>ဒါက တကယ့် attack တစ်ခုနဲ့ ပိုတူတယ် — တိုက်ခိုက်သူက နည်းလမ်းတစ်ခုပဲ မသုံးဘူး။ Defense တစ်ခုတည်းနဲ့ မကာကွယ်နိုင်အောင် ရောလိုက်တာ။</p>
+
+<div class="kicker">ဘယ်အခါ သုံးမလဲ</div>
+<p>HTTP flood နဲ့ Slowloris ကို သီးခြား စမ်းပြီးမှ၊ နှစ်ခုစလုံး တွဲလာရင် ဘယ်လို ဖြစ်လဲ ကြည့်ချင်တဲ့အခါ။</p>
+
+<h2><span class="num">03</span>Brute Force — Strategy ၃ မျိုး</h2>
+
+<p>ဒီ tab က "password ကို ခန့်မှန်းလို့ ရလား" ကို တိုင်းတာ။ Login form တစ်ခုကို ထောင်ပေါင်းများစွာ စမ်းတယ်။</p>
+
+<h3>၃.၁ Dictionary <span class="tag t-blue">အခြေခံ</span></h3>
+<p>Username တိုင်းကို Password တိုင်းနဲ့ တွဲစမ်းတယ်။</p>
+<pre><code>admin : 123456
+admin : password
+admin : secret123
+user  : 123456
+user  : password
+user  : secret123</code></pre>
+<p><b>အရေအတွက် = user × pass။</b> user ၁၀ × pass ၁၀၀ = စမ်းခန်း ၁,၀၀၀။</p>
+
+<h3>၃.၂ Password Spray <span class="tag t-green">ဖမ်းခံရ နည်း</span></h3>
+<p>Password <b>တစ်ခုတည်း</b>ကို user အားလုံးဆီ စမ်းတယ်။ ပြီးမှ နောက် password တစ်ခု။</p>
+<pre><code>admin  : Summer2024
+user1  : Summer2024
+user2  : Summer2024
+admin  : Winter2024
+user1  : Winter2024</code></pre>
+<p><b>ဘာကြောင့် ဒါကို သုံးလဲ:</b> Account lockout က "user တစ်ယောက်ကို ဘယ်နှခါ မှား" ဆိုတာကို ရေတွက်တယ်။ Spray မှာ user တစ်ယောက်ကို တစ်ခါပဲ မှားတယ် — lockout မထိဘူး။</p>
+
+<h3>၃.၃ Credential Stuffing <span class="tag t-red">အန္တရာယ် အများဆုံး</span></h3>
+<p>တခြား site ကနေ ယိုထွက်တဲ့ email:password စုံတွဲတွေကို တိုက်ရိုက် ပြန်စမ်းတယ်။ အတွဲချင်း တွဲတယ် — user[1]:pass[1], user[2]:pass[2]။</p>
+<pre><code>aung@mail.com   : mypass2019
+su@mail.com     : hello123
+kyaw@mail.com   : qwerty99</code></pre>
+<div class="warn">
+ဒါက တကယ့် ကမ္ဘာမှာ အဖြစ်အများဆုံး နည်းလမ်း။ မင်း password ဘယ်လောက် ခိုင်မာခိုင်မာ၊ တခြား site မှာ အတူတူ သုံးထားရင် အဲဒီ site ပြိုတာနဲ့ မင်း account ပါ ပြိုတယ်။
+</div>
+
+<h2><span class="num">04</span>Brute Force — Field တစ်ခုချင်း</h2>
+
+<table>
+  <thead><tr><th>Field</th><th>အဓိပ္ပာယ်</th><th>ဥပမာ</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><code>Login URL</code></td>
+      <td>Form က ဘယ်ကို POST လုပ်လဲ</td>
+      <td><code>https://site.com/</code> — form ရဲ့ <code>action</code> ကို ကြည့်</td>
+    </tr>
+    <tr>
+      <td><code>Username field</code></td>
+      <td>Input ရဲ့ <code>name</code> attribute</td>
+      <td><code>LoginForm[username]</code> — Yii2 မှာ ဒီလို</td>
+    </tr>
+    <tr>
+      <td><code>Password field</code></td>
+      <td>အလားတူ</td>
+      <td><code>LoginForm[password]</code></td>
+    </tr>
+    <tr>
+      <td><code>Strategy</code></td>
+      <td>အပေါ်က ၃ မျိုး</td>
+      <td>Dictionary က စ</td>
+    </tr>
+    <tr>
+      <td><code>Delay (s)</code></td>
+      <td>စမ်းတိုင်း ဘယ်နှစက္ကန့် နားမလဲ</td>
+      <td><code>0</code> = မနား။ Rate limit ရှိရင် <code>0.5</code> ထည့်</td>
+    </tr>
+    <tr>
+      <td><code>Threads</code></td>
+      <td>တစ်ပြိုင်နက် ဘယ်နှခု</td>
+      <td>၃–၅ ကနေ စ</td>
+    </tr>
+    <tr>
+      <td><code>Success marker</code></td>
+      <td>အောင်မြင်ရင် ပေါ်တဲ့ စာသား</td>
+      <td><code>Logout</code> ဒါမှမဟုတ် <code>Dashboard</code></td>
+    </tr>
+    <tr>
+      <td><code>Auto CSRF</code></td>
+      <td>Token ကို အလိုအလျောက် ရှာ</td>
+      <td>ဖွင့်ထား ✓</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>Auto CSRF က ဘယ်လို အလုပ်လုပ်လဲ</h3>
+<p>စမ်းတိုင်း အရင် login page ကို GET လုပ်တယ်။ ပြီးရင် ဒီ pattern တွေ ရှာတယ် —</p>
+<ul>
+  <li><code>_csrf</code> — Yii2</li>
+  <li><code>csrf-token</code> — Laravel</li>
+  <li><code>csrfmiddlewaretoken</code> — Django</li>
+  <li><code>_token</code> — Rails / Flask</li>
+  <li><code>authenticity_token</code> — Rails</li>
+</ul>
+<p>တွေ့ရင် form နဲ့အတူ ပါပို့တယ်။ Token သက်တမ်းကုန်ရင် (<code>400 Unable to verify your data submission</code>) အသစ် ပြန်ယူပြီး တစ်ခါ ပြန်စမ်းတယ်။</p>
+
+<div class="note">
+<b>ဒါကြောင့် မင်း site (Yii2) မှာ CSRF က brute force ကို မတားနိုင်ဘူး။</b> CSRF က တခြား site ကနေ form လွှတ်တာကို တားတာ — tool က တိုက်ရိုက် ဝင်ပြီး token ယူတာမို့ ကျော်တယ်။ တားနိုင်တာက <b>rate limit + account lockout + 2FA</b> ပဲ။
+</div>
+
+<h3>Success ကို ဘယ်လို ဆုံးဖြတ်လဲ</h3>
+<ol>
+  <li><b>Success marker ရှိရင်</b> — အဲဒီစာသား response ထဲ ပါလား</li>
+  <li><b>Fail marker ရှိရင်</b> — အဲဒီစာသား မပါရင် အောင်</li>
+  <li><b>နှစ်ခုလုံး မရှိရင်</b> — ခန့်မှန်း: password field မပါတော့ဘူး + status 200/302 ဆိုရင် အောင်</li>
+</ol>
+
+<div class="warn">
+<b>Marker မထည့်ရင် false positive ထွက်တယ်။</b> ဥပမာ — site က error page ပြန်ပေါ့၊ အဲဒီမှာ password field မပါဘူး။ Tool က "အောင်" လို့ မှတ်မယ်။ ဒါကြောင့် marker ထည့်တာ မဖြစ်မနေ လိုတယ်။
+</div>
+
+<h2><span class="num">05</span>ရလဒ် ဖတ်နည်း</h2>
+
+<table>
+  <thead><tr><th>ကွက်</th><th>အဓိပ္ပာယ်</th></tr></thead>
+  <tbody>
+    <tr><td><b>Requests</b></td><td>စုစုပေါင်း လွှတ်လိုက်တာ</td></tr>
+    <tr><td><b>RPS</b></td><td>တစ်စက္ကန့် ဘယ်နှခု (Requests Per Second)</td></tr>
+    <tr><td><b>OK</b></td><td>200–399 ပြန်တာ</td></tr>
+    <tr><td><b>Errors</b></td><td>400+ ဒါမှမဟုတ် connection ကျတာ</td></tr>
+    <tr><td><b>p50</b></td><td>တစ်ဝက်က ဒီအောက် မြန် — သာမန် latency</td></tr>
+    <tr><td><b>p95</b></td><td>၉၅% က ဒီအောက် — နှေးတဲ့ အစွန်း</td></tr>
+    <tr><td><b>Timeouts</b></td><td>၁၀ စက္ကန့် ကျော်လို့ ပြတ်တာ</td></tr>
+    <tr><td><b>Attempts</b></td><td>Brute force စမ်းခဲ့တဲ့ အရေအတွက်</td></tr>
+    <tr><td><b>Hits</b></td><td>Brute force အောင်မြင်တဲ့ user:pass</td></tr>
+    <tr><td><b>codes</b></td><td>status code တစ်ခုချင်း အရေအတွက်</td></tr>
+  </tbody>
+</table>
+
+<h3>Little's Law — ဒါကို နားလည်ဖို့ လိုတယ်</h3>
+<div class="card">
+<pre><code>RPS = Threads ÷ Latency(စက္ကန့်)</code></pre>
+<p>ဥပမာ — thread ၁၀၊ latency ၁ စက္ကန့် → RPS ၁၀။ Thread ၁၀၀ တင်လိုက်ရင် RPS ၁၀၀ ရမယ် — <b>target က မနိုင်ရင်တော့ မရဘူး</b>၊ latency တက်ပြီး RPS ပြန်ကျမယ်။</p>
+<p>ဒါကြောင့် <b>RPS မတက်တာ target ရဲ့ အပြစ်လား၊ မင်း thread နည်းလို့လား</b> ဆိုတာ ခွဲဖို့ ဒီညီမျှခြင်း လိုတယ်။</p>
+</div>
+
+<h3>ဖတ်ပုံ — အခြေအနေ ၅ မျိုး</h3>
+<table>
+  <thead><tr><th>မြင်ရင်</th><th>အဓိပ္ပာယ်</th><th>လုပ်ရမယ်</th></tr></thead>
+  <tbody>
+    <tr><td>RPS တက်၊ p95 တည်ငြိမ်</td><td>နိုင်သေးတယ်</td><td>Thread ထပ်တင်</td></tr>
+    <tr><td>RPS ရပ်၊ p95 ခုန်</td><td><b>Knee ရောက်ပြီ</b></td><td>ဒါက ခံနိုင်စွမ်း</td></tr>
+    <tr><td>429 စပေါ်</td><td>Rate limit အလုပ်လုပ်တယ်</td><td>Threshold မှတ်</td></tr>
+    <tr><td>403 အားလုံး</td><td>WAF ပိတ်လိုက်ပြီ</td><td>Defense အောင်</td></tr>
+    <tr><td>Error တက်၊ OK ရပ်</td><td>Target ကျပြီ</td><td>ရပ်၊ log စစ်</td></tr>
+  </tbody>
+</table>
+
+<div class="warn">
+<b>ထောင်ချောက်:</b> Error တွေ ချက်ချင်း ပြန်တဲ့အခါ (429 လို) p50 က <b>ကျ</b>သွားတယ်။ ဂဏန်း ကောင်းလာသလို ထင်ရတယ် — တကယ်တော့ ၈၀% က error ဖြစ်နေတာ။ <b>OK အရေအတွက်နဲ့ တွဲကြည့်ပါ။</b>
+</div>
+
+<h2><span class="num">06</span>လက်တွေ့ Recipe ၅ ခု</h2>
+
+<div class="card">
+<h3 style="margin-top:0">Recipe ၁ — Baseline ယူ</h3>
+<p><b>ရည်ရွယ်:</b> ပုံမှန် အခြေအနေ သိဖို့</p>
+<p>Threads <code>10</code> · Duration <code>10</code> · Cache buster ✓</p>
+<p>Error မရှိဘူးဆိုရင် target က ပုံမှန်။ ဒီဂဏန်းကို မှတ်ထား — နောက် test တွေနဲ့ နှိုင်းဖို့။</p>
+</div>
+
+<div class="card">
+<h3 style="margin-top:0">Recipe ၂ — Knee ရှာ</h3>
+<p><b>ရည်ရွယ်:</b> ဘယ် RPS မှာ ပြိုလဲ</p>
+<p>Threads <code>10 → 25 → 50 → 100</code>၊ တစ်ခုချင်း ၂၀ စက္ကန့်။</p>
+<p>RPS မတက်တော့ဘဲ p95 ခုန်တဲ့ နေရာကို ရှာ။ အဲဒါက target ရဲ့ ceiling။</p>
+</div>
+
+<div class="card">
+<h3 style="margin-top:0">Recipe ၃ — Rate limit threshold ရှာ</h3>
+<p><b>ရည်ရွယ်:</b> WAF/limit က ဘယ်မှာ ဖမ်းလဲ</p>
+<p>Threads <code>3 → 5 → 8 → 15</code>။ 429 စပေါ်တဲ့ နေရာကို မှတ်။</p>
+<p>မင်း site မှာ ~၅၀ rps လောက်မှ ဖမ်းတယ်ဆိုရင်၊ origin က ၁၀ rps ပဲ နိုင်တယ်ဆိုရင် — <b>အဲဒီကြားက ကွက်လပ်က အန္တရာယ်</b>။</p>
+</div>
+
+<div class="card">
+<h3 style="margin-top:0">Recipe ၄ — Slowloris (bandwidth မလိုတဲ့ test)</h3>
+<p><b>ရည်ရွယ်:</b> connection limit ရှိ/မရှိ</p>
+<p>Threads <code>5</code> · Sockets/worker <code>50</code> · Duration <code>60</code></p>
+<p>စုစုပေါင်း connection ၂၅၀။ Target က ဒါကို ခံနိုင်လား။ မခံနိုင်ရင် တကယ့် user တွေ ဝင်လို့ မရတော့ဘူး။</p>
+<p><b>မလုပ်ခင်:</b> <code>ulimit -n 65535</code></p>
+</div>
+
+<div class="card">
+<h3 style="margin-top:0">Recipe ၅ — Login ကို စမ်း</h3>
+<p><b>ရည်ရွယ်:</b> rate limit / lockout ရှိ/မရှိ</p>
+<p>Strategy <code>Dictionary</code> · Threads <code>3</code> · Delay <code>0</code></p>
+<p>Passwords ကွက်မှာ စမ်းချင်တဲ့ စာရင်း ထည့် (ဥပမာ ၂၀ ခု)။</p>
+<p><b>ကြည့်ရမယ့်:</b> ၂၀ ခု အကုန် စမ်းလို့ရလား၊ ဒါမှမဟုတ် တစ်ဝက်မှာ 429/lockout စပေါ်လား။ <b>အကုန်ရရင် — lockout မရှိဘူး၊ ဒါ အားနည်းချက်။</b></p>
+</div>
+
+<h2><span class="num">07</span>သတိထားရမယ်</h2>
+
+<table>
+  <thead><tr><th>အချက်</th><th>အကြောင်း</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><b>Traffic က မင်း IP ကနေ ထွက်</b></td>
+      <td>Hosting provider က abuse report လုပ်နိုင်တယ်။ ကိုယ်ပိုင် VPS ပေါ်ကနေ စမ်းရင် ပိုလုံခြုံ။</td>
+    </tr>
+    <tr>
+      <td><b>Single-origin</b></td>
+      <td>ဒါက botnet မဟုတ်ဘူး။ မင်း upload bandwidth က ceiling။</td>
+    </tr>
+    <tr>
+      <td><b>Layer 3/4 မရ</b></td>
+      <td>Gbps ပမာဏ လိုတဲ့ volumetric attack ကို ဒီကနေ မလုပ်နိုင်ဘူး။ ဒါက application layer အတွက်။</td>
+    </tr>
+    <tr>
+      <td><b>WiFi မသုံးနဲ့</b></td>
+      <td>Latency ခုန်တယ်၊ ဒေတာ မမှန်ဘူး။ Ethernet adapter သုံး။</td>
+    </tr>
+    <tr>
+      <td><b>MacBook Air က fan မပါ</b></td>
+      <td>မိနစ် ၃၀ လောက် ဖိရင် thermal throttle ဖြစ်တယ်။ ၆၀–၁၂၀ စက္ကန့်ပဲ။</td>
+    </tr>
+    <tr>
+      <td><b>File descriptor</b></td>
+      <td>Connection test တွေမှာ <code>ulimit -n 65535</code> မလုပ်ရင် socket ၁၆,၀၀၀ လောက်မှာ ရပ်တယ်။</td>
+    </tr>
+  </tbody>
+</table>
+
+<div class="note">
+<b>ခွင့်ပြုချက်:</b> ကိုယ်ပိုင် server၊ ဒါမှမဟုတ် စာဖြင့် ခွင့်ပြုချက်ရထားတဲ့ target ပေါ်မှာပဲ သုံးပါ။
+</div>
+
+<h2><span class="num">08</span>Mode ရွေးတဲ့ အမြန်ဇယား</h2>
+
+<table>
+  <thead><tr><th>သိချင်တာ</th><th>သုံးရမယ့် Mode</th><th>Bandwidth</th></tr></thead>
+  <tbody>
+    <tr><td>Server ဘယ်လောက် ခံနိုင်လဲ</td><td>HTTP Flood</td><td>များ</td></tr>
+    <tr><td>Connection limit ရှိလား</td><td>Slowloris</td><td>နည်း</td></tr>
+    <tr><td>TCP stack ခံနိုင်လား</td><td>Connection Exhaustion</td><td>နည်း</td></tr>
+    <tr><td>တကယ့် attack ပုံစံ</td><td>Mixed</td><td>အလယ်</td></tr>
+    <tr><td>Rate limit ဘယ်မှာ ဖမ်းလဲ</td><td>HTTP Flood (thread နည်းနည်း)</td><td>နည်း</td></tr>
+    <tr><td>Login ကာကွယ်မှု ရှိလား</td><td>Brute Force</td><td>အလွန်နည်း</td></tr>
+  </tbody>
+</table>
+
+<footer>
+MHT Lab · single file build · 127.0.0.1:8080 · ကိုယ်ပိုင် target အတွက်ပဲ
+</footer>
+
+</div>
+</body>
+</html>
