@@ -54,14 +54,23 @@ ok "$DST/config.yml"
 printf "     %s\n" "$(grep 'credentials-file:' "$DST/config.yml" | sed 's/^ *//')"
 
 step "4/5  service install"
-if systemctl list-unit-files | grep -q '^cloudflared\.service'; then
+# cloudflared refuses to install if it finds two config files, so move the
+# source one aside — the credentials stay where they are.
+[[ -f "$SRC/config.yml" ]] && mv "$SRC/config.yml" "$SRC/config.yml.moved" || true
+
+if systemctl list-unit-files 2>/dev/null | grep -q '^cloudflared\.service'; then
   systemctl restart cloudflared
   ok "ရှိပြီးသား — restart လုပ်ပြီ"
 else
-  cloudflared service install >/dev/null 2>&1 || true
-  systemctl enable cloudflared >/dev/null 2>&1 || true
-  systemctl restart cloudflared
-  ok "service တင်ပြီ"
+  if cloudflared --config "$DST/config.yml" service install 2>&1 | sed 's/^/     /'; then
+    systemctl daemon-reload
+    systemctl enable cloudflared >/dev/null 2>&1 || true
+    systemctl restart cloudflared
+    ok "service တင်ပြီ"
+  else
+    warn "service install မ အောင်ဘူး — အောက်က လိုင်းကို ကိုယ်တိုင် run ပါ:"
+    printf "     cloudflared --config %s service install\n" "$DST/config.yml"
+  fi
 fi
 
 step "5/5  စမ်းနေတယ်"

@@ -33,8 +33,8 @@ if [[ ! -x "$APP_DIR/venv/bin/python" ]]; then
 fi
 "$APP_DIR/venv/bin/pip" install -q --upgrade pip
 "$APP_DIR/venv/bin/pip" install -q flask requests
-ok "flask $(  "$APP_DIR/venv/bin/python" -c 'import flask;print(flask.__version__)')"
-ok "requests $(  "$APP_DIR/venv/bin/python" -c 'import requests;print(requests.__version__)')"
+ok "flask $(  "$APP_DIR/venv/bin/python" -c 'import importlib.metadata as m;print(m.version("flask"))')"
+ok "requests $(  "$APP_DIR/venv/bin/python" -c 'import importlib.metadata as m;print(m.version("requests"))')"
 
 step "4/6  token"
 if [[ -f "$APP_DIR/.lab_token" ]]; then
