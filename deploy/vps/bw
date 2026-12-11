@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Vultr bandwidth — month to date (egress) vs allotment
+PLAN_GB=1024      # $5 plan: 1 TB egress/လ
+FREE_GB=2048      # Vultr account-wide free egress
+LIMIT=$((PLAN_GB + FREE_GB))
+RATE=0.01         # $/GB overage (worldwide flat)
+
+json=$(vnstat --json m 2>/dev/null)
+vals=$(printf %s "$json" | python3 -c "
+import json,sys
+try:
+    d=json.load(sys.stdin)
+    m=d['interfaces'][0]['traffic']['month'][-1]
+    print(int(m['tx']), int(m['rx']))
+except Exception:
+    print(-1, -1)
+")
+read -r tx rx <<< "$vals"
+
+if [ "${tx:--1}" = "-1" ]; then
+  echo "vnstat data မ ရှိသေး — ၅ မိနစ်လောက် စောင့်ပါ"; exit 0
+fi
+
+used=$((tx/1024/1024))
+pct=$((used*100/LIMIT))
+over=$(( used>LIMIT ? used-LIMIT : 0 ))
+cost=$(awk -v o="$over" -v r="$RATE" 'BEGIN{printf "%.2f", o*r}')
+
+echo "လ          : $(date +%Y-%m)"
+printf "egress (TX): %s GB / %s GB  (%s%%)\n" "$used" "$LIMIT" "$pct"
+printf "ingress(RX): %s GB  (အခမဲ့)\n" "$((rx/1024/1024))"
+printf "ကျော်ခ      : \$%s\n" "$cost"
+[ "$pct" -ge 80 ] && echo "⚠️  80% ကျော်ပြီ — load test ရပ်ပါ"
+[ "$pct" -ge 100 ] && echo "🔴 ကျော်ပြီ — GB တစ်ခုကို \$0.01 ကျမယ်"
+exit 0
