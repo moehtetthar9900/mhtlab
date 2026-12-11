@@ -1,0 +1,6 @@
+backup : 20261211-182808
+reason : snapshot before adding proxy / IPv6 egress rotation to MHTLab.py
+source : git HEAD (commit 9d95a31)
+lines  : 1377
+sha256 : 78d12133d9a16083147f2e634969b188640b4ab8622e4c3128d589a556ad9a7f
+restore: cp backup/20261211-182808/MHTLab.py .

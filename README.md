@@ -19,9 +19,60 @@ No build step, no database, no external services — one Python file, one port, 
 | **Mixed** | Rotates all of the above |
 | **Brute force** | Dictionary / password-spray / credential-stuffing against a login form, with automatic CSRF token harvesting (Yii2, Laravel, Django, Rails, Flask-WTF) |
 | **Probe** | `POST /api/probe` — single request, returns status + latency. No load. |
+| **Egress rotation** | Proxy pool and/or IPv6 `/64` — every request leaves from a different address, so a per-IP rate limit stops being the ceiling |
 
 Everything streams to the browser through a 700 ms stats sampler, so the numbers move while the
 run is in progress. State is bounded (`deque(maxlen=...)`) — memory does not grow with run length.
+
+---
+
+## Egress rotation
+
+A single-IP run measures the rate limiter, not the application: the first `429` ends the test.
+Rotation fixes that by changing where each request comes from.
+
+Two independent sources, usable together:
+
+| Source | What it does | Needs |
+|---|---|---|
+| **Proxy pool** | Each request gets the next proxy from a round-robin list | a list of proxy URLs |
+| **IPv6 prefix** | Each connection binds a different source address out of a routed `/64` | `sysctl -w net.ipv6.ip_nonlocal_bind=1` |
+
+Both are configured in the **ddos** panel — one proxy per line, and an IPv6 prefix like
+`2001:db8:abcd::/64` with an address count. Cross them and the pool becomes
+`proxies × addresses`.
+
+**Failure handling.** An egress that fails is benched, not discarded:
+
+```
+fail 1  → cooldown  2s
+fail 2  → cooldown  4s
+fail 3  → cooldown  8s
+...
+ceiling → 30s
+```
+
+A `429` benches that egress for exactly the server's `Retry-After` window — retrying a
+rate-limited address immediately only extends the ban. `4xx` responses other than 429 are not
+blamed on the egress, because switching proxies cannot fix a bad request.
+
+The `egress_rotation` panel under the chart shows live health: `live 10/10`, `switches N`, and a
+per-egress `ok / fail` counter.
+
+**Measured**, 10 proxies against a target limited to 20 requests per 60 s per IP:
+
+| Setup | Threads | Success | 429 | Unique source IPs |
+|---|---|---|---|---|
+| no rotation | 50 | 20 / 200 (10%) | 180 | 1 |
+| 5 proxies | 50 | 100 / 200 (50%) | 100 | 5 |
+| 10 proxies | 50 | 200 / 200 (100%) | 0 | 10 |
+
+Each egress landed exactly 20 successes — capacity is `egress × rate_limit`, and more threads
+never raise it.
+
+> `trust_env` is disabled on any session that carries an explicit egress. Without that, an
+> `HTTP_PROXY` in the environment silently overrides the rotation and every request leaves
+> through the same upstream.
 
 ---
 
@@ -104,6 +155,9 @@ Recovery instructions live in that repo's `RESTORE.md`.
 MHTLab.py                 the whole application
 restore.sh                one-command bootstrap on a fresh machine
 requirements.txt
+
+backup/                   pre-edit snapshots, each with a MANIFEST.txt
+  20261211-182808/        MHTLab.py as it was before egress rotation
 
 deploy/mac/               laptop deployment: local Flask + Cloudflare Tunnel
   setup.sh                one-time: tunnel create + DNS route
