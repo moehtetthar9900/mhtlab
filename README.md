@@ -74,6 +74,30 @@ GitHub (private)  ──git pull (cron, 60 s)──►  /srv/mhtlab
 
 ---
 
+## Backup
+
+This repo is mirrored nightly to **`moehtetthar9900/mhtlab-backup`** (private),
+straight from what is running on the VPS — not from what someone remembered to push.
+
+```
+/srv/mhtlab (this repo)  ─┐
+/opt/mhtlab/MHTLab.py    ─┼─►  mhtlab-backup-sync.sh  ─►  mhtlab-backup repo
+server configs           ─┘        (cron 03:15 UTC)
+```
+
+| | |
+|---|---|
+| Mirror | `moehtetthar9900/mhtlab-backup` (private, restore-only) |
+| Job | `/usr/local/bin/mhtlab-backup-sync.sh` — source `sync/backup-sync.sh` in the mirror |
+| Log | `/var/log/mhtlab-backup.log` |
+| Run now | `ssh root@139.180.146.74 mhtlab-backup-sync.sh --verbose` |
+| Also captured | systemd unit, tunnel ingress, env template, crontab, git bundle of history |
+| Not captured | `LAB_TOKEN`, tunnel credentials, SSH keys — regenerate on restore |
+
+Recovery instructions live in that repo's `RESTORE.md`.
+
+---
+
 ## Repository layout
 
 ```
