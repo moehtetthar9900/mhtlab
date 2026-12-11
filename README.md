@@ -45,6 +45,35 @@ Open `http://127.0.0.1:8080`, paste the token into the **Access token** box (sto
 
 ---
 
+## Edit on GitHub → live in 1 minute
+
+The VPS pulls this repo every minute. You never SSH to deploy.
+
+```
+GitHub (private)  ──git pull (cron, 60 s)──►  /srv/mhtlab
+                                                   │ syntax check
+                                                   ▼
+                                    /opt/mhtlab/MHTLab.py → systemctl restart mhtlab
+                                                   │ health check
+                                                   ▼
+                                    https://lab.blackpink.bond
+```
+
+**ပြင်နည်း:** GitHub မှာ `MHTLab.py` ဖွင့် → ✏️ → ပြင်ပြီး **Commit changes** → ~၁ မိနစ် စောင့် → dashboard refresh။
+
+| | |
+|---|---|
+| Auto-deploy script | `deploy/vps/auto-deploy.sh` (cron ၁ မိနစ်) |
+| Deploy log | `/var/log/mhtlab-deploy.log` |
+| လက်ဖြင့် run | `ssh root@139.180.146.74 '/srv/mhtlab/deploy/vps/auto-deploy.sh'` |
+| ဘေးကင်းမှု | syntax မှားရင် / service မ တက်ရင် → **အလိုအလျောက် rollback** |
+| VPS access | read-only deploy key — server ကနေ repo ကို မ ပြင်နိုင် |
+
+> ⚠️ `MHTLab.py` ကို edit လုပ်တဲ့အခါ ဖိုင် တစ်ခုတည်း (single-file app) မို့ အားလုံး ဒီထဲ ပါတယ်။
+> Commit မလုပ်ခင် **Syntax စစ်ပါ** — မဟုတ်ရင် deploy မ ဖြစ်ဘဲ log မှာ ERROR ပြမယ်။
+
+---
+
 ## Repository layout
 
 ```
@@ -60,6 +89,7 @@ deploy/mac/               laptop deployment: local Flask + Cloudflare Tunnel
 deploy/vps/               server deployment: systemd + tunnel, always-on
   setup.sh                python, venv, /opt/mhtlab, systemd unit, token
   tunnel.sh               cloudflared install + config migration + service
+  auto-deploy.sh          GitHub → VPS: pull, syntax check, restart, rollback
   GUIDE.md
 
 docs/
