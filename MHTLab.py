@@ -23,7 +23,7 @@ import socket
 import ssl
 import threading
 import time
-from collections import Counter, deque
+from collections import Counter, OrderedDict, deque
 from urllib.parse import urlparse, urlencode
 
 import requests
@@ -346,19 +346,34 @@ class _SourceAdapter(requests.adapters.HTTPAdapter):
 
 _TLS = threading.local()
 
+# Keep-alive sessions are cached per thread and per egress. The ceiling has to
+# exceed the pool size, otherwise the cache thrashes and every request pays for
+# a fresh TCP+TLS handshake.
+_SESSION_CACHE_MAX = 512
+
 
 def _egress_session(cfg, egress):
     """One keep-alive session per (thread, egress). Sessions are not thread-safe."""
     key = (egress.proxy, egress.source) if egress else ("", "")
     cache = getattr(_TLS, "sess", None)
     if cache is None:
-        cache = _TLS.sess = {}
+        cache = _TLS.sess = OrderedDict()
     s = cache.get(key)
     if s is not None:
+        cache.move_to_end(key)
         return s
 
-    if len(cache) > 64:
-        cache.clear()
+    # Evict the least-recently-used session instead of dropping the whole
+    # cache. Clearing it meant that with a pool larger than the limit every
+    # request rebuilt its TCP+TLS handshake, which showed up as ~1s latency
+    # even though a single request measured ~140ms.
+    while len(cache) >= _SESSION_CACHE_MAX:
+        _, stale = cache.popitem(last=False)
+        try:
+            stale.close()
+        except Exception:
+            pass
+
     s = _session(cfg)
     if egress and (egress.proxy or egress.source):
         # an explicit egress must win over HTTP_PROXY / HTTPS_PROXY in the
