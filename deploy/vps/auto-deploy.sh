@@ -37,8 +37,25 @@ fi
 
 # ---- 2. deploy ----
 git merge --quiet --ff-only "origin/$BRANCH" || { log "ERROR merge"; exit 1; }
+OLD_MD5=$(md5sum "$APP/MHTLab.py" 2>/dev/null | cut -d' ' -f1)
+NEW_MD5=$(md5sum "$REPO/MHTLab.py" | cut -d' ' -f1)
 cp "$APP/MHTLab.py" "$APP/MHTLab.py.prev" 2>/dev/null || true
 install -m 644 "$REPO/MHTLab.py" "$APP/MHTLab.py"
+
+# helper scripts (tools/brute-run.py) — no restart needed
+if [ -d "$REPO/tools" ]; then
+  mkdir -p "$APP/tools"
+  rsync -a --delete "$REPO/tools/" "$APP/tools/" 2>/dev/null || cp -r "$REPO/tools/." "$APP/tools/"
+  chmod +x "$APP"/tools/*.py 2>/dev/null || true
+fi
+
+# docs / tools only → nothing to restart
+if [ "$OLD_MD5" = "$NEW_MD5" ]; then
+  log "OK $(git rev-parse --short HEAD) (code မ ပြောင်း — restart မ လုပ်) $(git log -1 --pretty=%s | head -c 60)"
+  tail -n 200 "$LOG" > "$LOG.tmp" 2>/dev/null && mv "$LOG.tmp" "$LOG"
+  exit 0
+fi
+
 systemctl restart "$SVC"
 sleep 2
 
