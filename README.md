@@ -172,6 +172,7 @@ deploy/vps/               server deployment: systemd + tunnel, always-on
 
 tools/
   brute-run.py            feed a wordlist file to the engine, auto-stop on blocking
+  gen-wordlist.py         build a target-aware list (seed + case/leet/numbers/years)
 
 docs/
   ARCHITECTURE.md         how the request engine and stats pipeline work

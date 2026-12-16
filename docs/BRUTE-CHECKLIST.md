@@ -92,6 +92,27 @@ curl -sSLO https://raw.githubusercontent.com/danielmiessler/SecLists/master/Pass
 mv 10k-most-common.txt top10k.txt
 ```
 
+### ကိုယ်ပိုင် wordlist ဖန်တီးခြင်း — `tools/gen-wordlist.py`
+
+Generic top-10k က အကောင့်နာမည်၊ ဆိုက်နာမည် ပါတဲ့ စကားဝှက်တွေ မ ပါဘူး။
+ဒီ generator က seed word တွေကနေ case/leet/number/year/symbol variant တွေ ဆောက်တယ်:
+
+```bash
+python3 /opt/mhtlab/tools/gen-wordlist.py \
+  --seed moehtetthar5 --seed socialfastmm --seed blackpink \
+  --phrases --out /opt/mhtlab/wordlists/targeted.txt
+# 5336 passwords
+```
+
+| flag | အဓိပ္ပာယ် |
+|---|---|
+| `--seed` | အကောင့်နာမည် / ဆိုက်နာမည် / brand (ထပ်ခါ ထည့်လို့ရ) |
+| `--phrases` | `are`+`you`+`admin` လို ၂–၃ လုံး ပေါင်းစပ် |
+| `--limit N` | ပထမ N ကြောင်းပဲ |
+
+seed တစ်ခုကနေ `word`, `word+123`, `word+2026`, `word!`, `word@123`, `w0rd`
+မျိုးတွေ ထွက်တယ် — ၅,၀၀၀ ကြောင်းလောက်ဆို ၁ vCPU ပေါ် **~၃၀ မိနစ်**။
+
 ### နည်း ၁ — dashboard ကနေ (နည်းတဲ့ စာရင်း)
 
 `PASSWORDS` box ထဲ ကူးထည့် → `THREADS 2-3` → `DELAY 0.3` → `SUCCESS MARKER Logout` → EXECUTE။
