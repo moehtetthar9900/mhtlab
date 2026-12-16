@@ -1108,10 +1108,6 @@ PAGE = r"""<!DOCTYPE html>
     <span class="sp" id="uptimeShow"></span>
   </div>
 
-  <div class="notice">
-    ကိုယ်ပိုင် server / ခွင့်ပြုချက်ရှိတဲ့ target ပေါ်မှာပဲ သုံးပါ။ Rotation မဖွင့်ထားရင် traffic က ဒီ machine ရဲ့ IP တစ်ခုတည်းကနေ ထွက်တယ် — per-IP rate limit ကို ချက်ချင်း ထိတယ်။ Proxy pool ဒါမှမဟုတ် IPv6 prefix ထည့်ရင် egress က လှည့်သွားတယ်။
-  </div>
-
   <div class="tabs">
     <div class="tab on" data-tab="ddos">[ ddos ]</div>
     <div class="tab" data-tab="brute">[ brute ]</div>
@@ -1191,7 +1187,7 @@ PAGE = r"""<!DOCTYPE html>
           <div><label>User field</label><input id="ufield" placeholder="auto-detect" spellcheck="false"></div>
           <div><label>Pass field</label><input id="pfield" placeholder="auto-detect" spellcheck="false"></div>
         </div>
-        <div class="hint">ဗလာ ထားရင် login page ကနေ field name ကို အလိုအလျောက် ရှာတယ် — yii2 ရဲ့ <code style="color:#2f463b">LoginForm[username]</code> စတာမျိုးပါ။</div>
+        <div class="hint">ဗလာ ထားရင် login page ကနေ field name ကို အလိုအလျောက် ရှာတယ်</div>
 
         <div class="row">
           <div>
@@ -1265,6 +1261,10 @@ PAGE = r"""<!DOCTYPE html>
     <span>mht_lab · single file build</span>
     <span>127.0.0.1:8080</span>
   </footer>
+
+  <div class="notice" style="margin:18px 0 0">
+    ကိုယ်ပိုင် server / ခွင့်ပြုချက်ရှိတဲ့ target ပေါ်မှာပဲ သုံးပါ။ Rotation မဖွင့်ထားရင် traffic က ဒီ machine ရဲ့ IP တစ်ခုတည်းကနေ ထွက်တယ် — per-IP rate limit ကို ချက်ချင်း ထိတယ်။ Proxy pool ဒါမှမဟုတ် IPv6 prefix ထည့်ရင် egress က လှည့်သွားတယ်။
+  </div>
 </div>
 
 <script>
