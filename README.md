@@ -170,10 +170,14 @@ deploy/vps/               server deployment: systemd + tunnel, always-on
   auto-deploy.sh          GitHub → VPS: pull, syntax check, restart, rollback
   GUIDE.md
 
+tools/
+  brute-run.py            feed a wordlist file to the engine, auto-stop on blocking
+
 docs/
   ARCHITECTURE.md         how the request engine and stats pipeline work
   FINDINGS.md             measurements taken against the reference target
   SECURITY-REPORT.md      external audit of the reference target
+  BRUTE-CHECKLIST.md      is it real or fake? positive/negative control + wordlist runs
   mhtlab-guide.html       printable operator guide
 
 screenshots/
