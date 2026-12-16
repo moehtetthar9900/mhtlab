@@ -14,12 +14,17 @@ It talks to the local API (127.0.0.1:8080) with the token from
 target starts blocking, and writes whatever it finds to found-<ts>.txt.
 """
 import argparse
+import functools
 import json
 import os
 import sys
 import time
 import urllib.error
 import urllib.request
+
+# stdout is a file when run under nohup — without this the progress lines sit in
+# an 8 KB buffer and the log looks empty for minutes at a time
+print = functools.partial(print, flush=True)
 
 DEFAULT_API = "http://127.0.0.1:8080"
 DEFAULT_ENV = "/opt/mhtlab/mhtlab.env"
