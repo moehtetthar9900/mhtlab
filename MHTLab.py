@@ -1392,6 +1392,7 @@ document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
   $('panel-presets').style.display = tab === 'ddos' ? '' : 'none';
   $('mainGrid').style.display = tab === 'artex' ? 'none' : '';
   $('artexWrap').style.display = tab === 'artex' ? '' : 'none';
+  try{ history.replaceState(null, '', '#' + tab); }catch(e){}
   if(tab === 'artex'){ axSyncInputs(); axPoll(); }
 });
 
@@ -1695,6 +1696,13 @@ $('axLaunch').onclick = async () => {
 setInterval(() => { if(tab === 'artex') axPoll(); else axStatusLight(); }, 4000);
 axStatusLight();
 axSyncInputs();
+
+/* deep link: #ddos / #brute / #artex */
+(function(){
+  const h = (location.hash || '').replace('#', '');
+  const el = h && document.querySelector('.tab[data-tab="' + h + '"]');
+  if(el) el.click();
+})();
 </script>
 </body>
 </html>"""
