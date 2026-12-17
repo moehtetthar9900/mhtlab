@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# ============================================================
+#  MHT Lab — ARTEX engine setup (VPS / any Linux server)
+#
+#  ARTEX (autonomous pentest console) ကို MHT Lab ဘေးမှာ
+#  Docker stack အနေနဲ့ တင်ပေးတယ်။
+#
+#  Usage:
+#    sudo ./artex-setup.sh
+#    sudo ARTEX_PASSWORD='your-admin-pass' ./artex-setup.sh
+#
+#  ပြီးရင် MHT Lab ရဲ့ [ artex ] tab က ဒီ engine ကို တိုက်ရိုက်
+#  ချိတ်ပြီး task တွေ launch / monitor လုပ်နိုင်မယ်။
+# ============================================================
+set -euo pipefail
+
+ARTEX_DIR="${ARTEX_DIR:-/opt/artex}"
+ARTEX_REPO="${ARTEX_REPO:-https://github.com/BaaRai/ARTEX.git}"
+ARTEX_PORT="${ARTEX_PORT:-8787}"
+APP_DIR="${APP_DIR:-/opt/mhtlab}"
+SVC="${SVC:-mhtlab}"
+
+ok()   { printf "  \033[1;32m✓\033[0m %s\n" "$*"; }
+warn() { printf "  \033[1;33m!\033[0m %s\n" "$*"; }
+step() { printf "\n\033[1;36m▶ %s\033[0m\n" "$*"; }
+die()  { printf "  \033[1;31m✗\033[0m %s\n" "$*"; exit 1; }
+
+[[ $EUID -eq 0 ]] || die "sudo နဲ့ run ပါ:  sudo ./artex-setup.sh"
+
+step "1/6  docker စစ်နေတယ်"
+if ! command -v docker >/dev/null 2>&1; then
+  warn "docker မ ရှိ — get.docker.com နဲ့ သွင်းနေတယ်"
+  curl -fsSL https://get.docker.com | sh
+fi
+docker compose version >/dev/null 2>&1 || die "docker compose plugin မ ရှိ (docker-compose-plugin သွင်းပါ)"
+ok "docker $(docker --version | awk '{print $3}' | tr -d ,)"
+
+step "2/6  ARTEX source"
+if [[ -d "$ARTEX_DIR/.git" ]]; then
+  git -C "$ARTEX_DIR" fetch --quiet --depth 1 origin || warn "fetch မ ရ — ရှိပြီးသား copy ကို သုံးမယ်"
+  git -C "$ARTEX_DIR" reset --quiet --hard origin/HEAD 2>/dev/null || true
+  ok "update — $ARTEX_DIR"
+else
+  mkdir -p "$(dirname "$ARTEX_DIR")"
+  git clone --depth 1 "$ARTEX_REPO" "$ARTEX_DIR" >/dev/null 2>&1 || die "clone မ ရ: $ARTEX_REPO"
+  ok "clone — $ARTEX_DIR"
+fi
+
+step "3/6  .env"
+if [[ ! -f "$ARTEX_DIR/.env" ]]; then
+  cp "$ARTEX_DIR/.env.example" "$ARTEX_DIR/.env"
+  PG_PASS="$(openssl rand -hex 18 2>/dev/null || python3 -c 'import secrets;print(secrets.token_hex(18))')"
+  sed -i.bak "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$PG_PASS|" "$ARTEX_DIR/.env"
+  rm -f "$ARTEX_DIR/.env.bak"
+  sed -i.bak "s|^ARTEX_BIND_ADDR=.*|ARTEX_BIND_ADDR=127.0.0.1|" "$ARTEX_DIR/.env"
+  rm -f "$ARTEX_DIR/.env.bak"
+  chmod 600 "$ARTEX_DIR/.env"
+  ok ".env အသစ် (postgres password ဆောက်ပြီ)"
+else
+  ok ".env ရှိပြီးသား — အတိုင်း ထား"
+fi
+mkdir -p "$ARTEX_DIR/data" "$ARTEX_DIR/keys"
+
+step "4/6  build + start (ပထမအကြိမ်ဆို မိနစ်အနည်းငယ် ကြာတယ်)"
+cd "$ARTEX_DIR"
+docker compose up -d --build
+
+step "5/6  ready စောင့်နေတယ်"
+READY=""
+for i in $(seq 1 120); do
+  if curl -sf -m 2 "http://127.0.0.1:$ARTEX_PORT/api/ready" >/dev/null 2>&1; then
+    READY=1; break
+  fi
+  sleep 2
+done
+if [[ -n "$READY" ]]; then
+  ok "http://127.0.0.1:$ARTEX_PORT/api/ready → 200"
+else
+  warn "ready မ ဖြစ်သေး — log: docker compose -f $ARTEX_DIR/docker-compose.yml logs -n 60 artex"
+fi
+
+step "6/6  MHT Lab နဲ့ ချိတ်"
+ENV_FILE="$APP_DIR/mhtlab.env"
+if [[ -d "$APP_DIR" ]]; then
+  touch "$ENV_FILE"
+  chmod 600 "$ENV_FILE"
+  grep -q '^ARTEX_URL=' "$ENV_FILE" || echo "ARTEX_URL=http://127.0.0.1:$ARTEX_PORT" >> "$ENV_FILE"
+  if [[ -n "${ARTEX_PASSWORD:-}" ]]; then
+    grep -q '^ARTEX_PASSWORD=' "$ENV_FILE" \
+      && sed -i "s|^ARTEX_PASSWORD=.*|ARTEX_PASSWORD=$ARTEX_PASSWORD|" "$ENV_FILE" \
+      || echo "ARTEX_PASSWORD=$ARTEX_PASSWORD" >> "$ENV_FILE"
+    ok "ARTEX_PASSWORD → $ENV_FILE"
+  else
+    grep -q '^ARTEX_PASSWORD=' "$ENV_FILE" || echo "ARTEX_PASSWORD=" >> "$ENV_FILE"
+    warn "ARTEX_PASSWORD မထည့်ရသေး — MHT Lab ရဲ့ [ artex ] tab မှာ login လုပ်ပါ (သို့) $ENV_FILE မှာ ထည့်ပါ"
+  fi
+  if [[ -f "/etc/systemd/system/$SVC.service" ]]; then
+    grep -q 'artex.env' "/etc/systemd/system/$SVC.service" || true
+    systemctl restart "$SVC" 2>/dev/null || true
+    ok "mhtlab restart"
+  fi
+else
+  warn "$APP_DIR မ ရှိ — MHT Lab ကို setup.sh နဲ့ အရင်တင်ပါ"
+fi
+
+SETUP_TOKEN="$(docker compose -f "$ARTEX_DIR/docker-compose.yml" logs artex 2>/dev/null | grep -i 'Setup token' | tail -1 | sed 's/.*[Ss]etup [Tt]oken[: ]*//' | tr -d '[:space:]' || true)"
+
+cat <<EOF
+
+────────────────────────────────────────────
+  ✓ ARTEX stack တက်ပြီ
+
+  console : http://127.0.0.1:$ARTEX_PORT   ← loopback only (tunnel နဲ့ပဲ ဖွင့်ပါ)
+  folder  : $ARTEX_DIR
+  logs    : docker compose -f $ARTEX_DIR/docker-compose.yml logs -f artex
+  stop    : docker compose -f $ARTEX_DIR/docker-compose.yml down
+
+  ပထမအကြိမ် — admin password သတ်မှတ်ရန်:
+    1. http://127.0.0.1:$ARTEX_PORT/setup ကို ဖွင့်ပါ (သို့မဟုတ် SSH tunnel)
+    2. setup token ထည့်ပါ:  ${SETUP_TOKEN:-<docker compose logs artex | grep "Setup token">}
+    3. password သတ်မှတ်ပြီးရင် MHT Lab [ artex ] tab မှာ ARTEX_PASSWORD ကို ထည့်ပါ
+       (သို့မဟုတ်  $ENV_FILE ထဲ ARTEX_PASSWORD=... ထည့်ပြီး systemctl restart $SVC)
+
+  LLM မရှိသေးရင် ARTEX UI → System → LLM မှာ ANTHROPIC_API_KEY / OPENAI_API_KEY
+  (သို့မဟုတ် local Ollama) ထည့်ပါ — မရှိရင် task တွေ worker မ run နိုင်ပါ.
+────────────────────────────────────────────
+EOF

@@ -1038,6 +1038,23 @@ PAGE = r"""<!DOCTYPE html>
   .btn-sm:hover{color:var(--green);border-color:var(--green2)}
   .presets{display:grid;grid-template-columns:1fr 1fr;gap:7px}
   .presets .btn-sm{text-transform:none;letter-spacing:.02em;text-align:left}
+  a.btn-sm{display:inline-flex;align-items:center;text-decoration:none;text-transform:uppercase;
+           letter-spacing:.08em}
+  /* ---------- artex panel ---------- */
+  .ax-task{padding:6px 0;border-bottom:1px dashed rgba(22,35,43,.9);cursor:pointer}
+  .ax-task:last-child{border-bottom:none}
+  .ax-task .ax-id{color:var(--green2)}
+  .ax-task .ax-st{color:var(--amber);text-transform:uppercase;font-size:10px;letter-spacing:.08em}
+  .ax-task.run .ax-st{color:var(--green)}
+  .ax-task.done .ax-st{color:var(--dim)}
+  .ax-task.sel{background:rgba(0,255,156,.05)}
+  .ax-sev{font-weight:700;text-transform:uppercase;font-size:10px;letter-spacing:.06em}
+  .ax-sev.critical,.ax-sev.high{color:var(--red)}
+  .ax-sev.medium{color:var(--amber)}
+  .ax-sev.low{color:var(--blue)}
+  .ax-finding{padding:4px 0;line-height:1.55}
+  .ax-finding .ax-sum{color:var(--dim);font-size:11px}
+  .ax-act{margin-left:6px;padding:2px 7px;font-size:10px}
   .hint{font-size:11px;color:var(--dim);margin-top:10px;line-height:1.6}
   .hint::before{content:"> ";color:var(--green2)}
 
@@ -1097,6 +1114,7 @@ PAGE = r"""<!DOCTYPE html>
       <div class="sub">LOAD &amp; AUTH TESTING CONSOLE · PRIVATE TUNNEL</div>
     </div>
     <div class="hdr-right">
+      <div class="pill" id="axPill" title="ARTEX engine"><span class="live" id="axDot"></span><span id="axTxt">artex ?</span></div>
       <div class="pill" id="stateTag"><span class="live" id="dot"></span><span id="stateTxt">idle</span></div>
       <input id="token" placeholder="access token" autocomplete="off" spellcheck="false">
     </div>
@@ -1111,9 +1129,10 @@ PAGE = r"""<!DOCTYPE html>
   <div class="tabs">
     <div class="tab on" data-tab="ddos">[ ddos ]</div>
     <div class="tab" data-tab="brute">[ brute ]</div>
+    <div class="tab" data-tab="artex">[ artex ]</div>
   </div>
 
-  <div class="grid2">
+  <div class="grid2" id="mainGrid">
     <!-- ---------- config ---------- -->
     <div>
       <div class="card" id="panel-ddos">
@@ -1257,8 +1276,54 @@ PAGE = r"""<!DOCTYPE html>
     </div>
   </div>
 
+  <!-- ---------- artex console bridge ---------- -->
+  <div id="artexWrap" style="display:none">
+    <div class="grid2">
+      <div>
+        <div class="card">
+          <h2>artex_engine</h2>
+          <div class="codes" id="axStatus"><div class="code">checking…</div></div>
+          <label style="margin-top:14px">ARTEX console URL (browser)</label>
+          <input id="axConsole" placeholder="http://127.0.0.1:8787" spellcheck="false">
+          <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+            <a class="btn-sm" id="axOpen" href="#" target="_blank" rel="noopener">open ARTEX console ↗</a>
+            <button class="btn-sm" id="axRefresh" style="text-transform:uppercase">refresh</button>
+          </div>
+          <div class="hint" id="axHint">ARTEX က autonomous pentest engine — planner နဲ့ workers တွေက target ကို စူးစမ်းပြီး evidence နဲ့တကွ finding တွေ ထုတ်ပေးတယ်။ MHT Lab ရဲ့ load / brute panel တွေ အတိုင်း ဆက်လုပ်တယ်။</div>
+        </div>
+
+        <div class="card" style="margin-top:14px">
+          <h2>artex_task</h2>
+          <label>Target URL</label>
+          <input id="axUrl" placeholder="https://your-site.com/" spellcheck="false">
+          <div class="row">
+            <div><label>Task name</label><input id="axName" placeholder="auto" spellcheck="false"></div>
+            <div><label>Timeout (s)</label><input id="axTimeout" type="number" value="0" min="0"></div>
+          </div>
+          <label>Goal</label>
+          <textarea id="axGoal" placeholder="blank = auto-compose an authorised assessment goal" spellcheck="false" style="min-height:74px"></textarea>
+          <div class="chk"><input type="checkbox" id="axSeed"><label for="axSeed">seed first intent &nbsp;<span style="color:#2f463b">skip first planner wait</span></label></div>
+          <button class="btn-run" id="axLaunch">launch autonomous pentest</button>
+          <div class="hint">Target URL က ddos panel နဲ့ share ဖြစ်တယ် — တစ်နေရာပြင်ရင် နှစ်နေရာလုံး လိုက်ပြောင်းတယ်။</div>
+        </div>
+      </div>
+
+      <div>
+        <div class="card">
+          <h2>artex_tasks</h2>
+          <div class="log" id="axTasks" style="height:196px"><div>—</div></div>
+          <div class="hint">Task ကို click ရင် findings ကို အဲ့ task အတွက်ပဲ စစ်ပြတယ်။ pause / resume ကို inline နှိပ်လို့ရတယ်။</div>
+        </div>
+        <div class="card" style="margin-top:14px">
+          <h2>artex_findings</h2>
+          <div class="log" id="axFindings" style="height:230px"><div>—</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <footer>
-    <span>mht_lab · single file build</span>
+    <span>mht_lab · v2 · artex bridge</span>
     <span>127.0.0.1:8080</span>
   </footer>
 
@@ -1325,6 +1390,9 @@ document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
   $('panel-ddos').style.display = tab === 'ddos' ? '' : 'none';
   $('panel-brute').style.display = tab === 'brute' ? '' : 'none';
   $('panel-presets').style.display = tab === 'ddos' ? '' : 'none';
+  $('mainGrid').style.display = tab === 'artex' ? 'none' : '';
+  $('artexWrap').style.display = tab === 'artex' ? '' : 'none';
+  if(tab === 'artex'){ axSyncInputs(); axPoll(); }
 });
 
 async function post(path, data){
@@ -1484,6 +1552,149 @@ async function poll(){
 }
 setInterval(poll, 700);
 poll();
+
+/* ---------------- artex bridge ---------------- */
+let axSel = '';
+let axData = null;
+let axBusy = false;
+
+function esc(s){
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => (
+    {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]
+  ));
+}
+
+function axConsoleUrl(){
+  const saved = (localStorage.getItem('artex_console') || '').trim();
+  if(saved) return saved;
+  return (axData && axData.status && axData.status.public_url) || 'http://127.0.0.1:8787';
+}
+
+function axSyncInputs(){
+  const c = $('axConsole');
+  if(document.activeElement !== c) c.value = axConsoleUrl();
+  if(!$('axUrl').value && $('url').value) $('axUrl').value = $('url').value;
+  $('axOpen').href = axConsoleUrl();
+}
+
+function axPaintPill(s){
+  s = s || {};
+  $('axDot').className = 'live' + (s.online && s.authenticated ? ' on' : '');
+  $('axTxt').textContent = s.online
+    ? ('artex ' + (s.authenticated ? 'on' : (s.initialized ? 'auth' : 'setup')))
+    : 'artex off';
+}
+
+function axRender(d){
+  axData = d;
+  const s = d.status || {};
+  axPaintPill(s);
+  let chips = '';
+  chips += `<div class="code">engine <b style="color:${s.online ? 'var(--green)' : 'var(--red)'}">${s.online ? 'online' : 'offline'}</b></div>`;
+  if(s.version) chips += `<div class="code">ver <b>${esc(s.version)}</b></div>`;
+  if(s.online) chips += `<div class="code">auth <b style="color:${s.authenticated ? 'var(--green)' : 'var(--amber)'}">${s.authenticated ? 'ok' : (s.initialized ? 'locked' : 'setup')}</b></div>`;
+  if(s.authenticated){
+    chips += `<div class="code">llm <b style="color:${s.llm_configured ? 'var(--green)' : 'var(--amber)'}">${s.llm_configured ? 'ready' : 'not set'}</b></div>`;
+    chips += `<div class="code">mode <b>${esc(s.engine_mode || 'idle')}</b></div>`;
+  }
+  if(d.tasks) chips += `<div class="code">tasks <b>${d.tasks.length}</b></div>`;
+  if(d.findings) chips += `<div class="code">findings <b>${d.findings.length}</b></div>`;
+  $('axStatus').innerHTML = chips;
+  $('axHint').textContent = s.error
+    ? ('! ' + s.error)
+    : 'ARTEX က autonomous pentest engine — planner နဲ့ workers တွေက target ကို စူးစမ်းပြီး evidence နဲ့တကွ finding တွေ ထုတ်ပေးတယ်။ MHT Lab ရဲ့ load / brute panel တွေ အတိုင်း ဆက်လုပ်တယ်။';
+
+  const ts = d.tasks || [];
+  $('axTasks').innerHTML = ts.length ? ts.map(t => {
+    const sev = t.findings || {};
+    const total = (sev.critical||0) + (sev.high||0) + (sev.medium||0) + (sev.low||0);
+    const running = t.status === 'running' && !t.paused;
+    const cls = running ? 'run' : ((t.status === 'done' || t.status === 'failed') ? 'done' : '');
+    const canCtl = (t.status === 'running' || t.status === 'paused' || t.paused);
+    const act = canCtl
+      ? `<button class="btn-sm ax-act" data-ctl="${esc(t.id)}" data-act="${t.paused ? 'resume' : 'pause'}">${t.paused ? 'resume' : 'pause'}</button>`
+      : '';
+    return `<div class="ax-task ${cls}${axSel === t.id ? ' sel' : ''}" data-tid="${esc(t.id)}">` +
+      `<span class="ax-id">#${esc(t.id)}</span> <span class="ax-st">${esc(t.paused ? 'paused' : t.status)}</span> ${esc(t.name)}` +
+      (total ? ` <span style="color:var(--red)">· ${total} finding${total > 1 ? 's' : ''}</span>` : '') +
+      (t.in_flight ? ` <span style="color:var(--green)">· ${t.in_flight} worker</span>` : '') +
+      act + `</div>`;
+  }).join('') : '<div>no tasks yet — launch one from the left</div>';
+
+  const fs = d.findings || [];
+  $('axFindings').innerHTML = fs.length ? fs.map(f => {
+    const sev = f.severity || 'low';
+    const asset = (f.assets && f.assets.length) ? ' — ' + esc(f.assets.join(', ')) : '';
+    return `<div class="ax-finding"><span class="ax-sev ${esc(sev)}">[${esc(sev)}]</span> ${esc(f.name)}${asset}` +
+      (f.summary ? `<div class="ax-sum">${esc(f.summary)}</div>` : '') + `</div>`;
+  }).join('') : '<div>no findings yet</div>';
+}
+
+async function axPoll(){
+  if(axBusy) return;
+  axBusy = true;
+  try{
+    const q = axSel ? ('?task=' + encodeURIComponent(axSel)) : '';
+    const r = await apiFetch('/api/artex/overview' + q);
+    const d = await r.json();
+    axRender(d);
+    axSyncInputs();
+  }catch(e){
+    $('axStatus').innerHTML = '<div class="code">artex <b style="color:var(--red)">bridge error</b></div>';
+  }finally{ axBusy = false; }
+}
+
+async function axStatusLight(){
+  try{
+    const s = await (await apiFetch('/api/artex/status')).json();
+    axPaintPill(s);
+  }catch(e){}
+}
+
+$('axConsole').onchange = () => {
+  localStorage.setItem('artex_console', $('axConsole').value.trim());
+  axSyncInputs();
+};
+$('axRefresh').onclick = () => axPoll();
+$('url').addEventListener('input', () => { if(tab !== 'artex') $('axUrl').value = $('url').value; });
+$('axUrl').addEventListener('input', () => { $('url').value = $('axUrl').value; });
+
+$('axTasks').onclick = async (ev) => {
+  const btn = ev.target.closest('[data-ctl]');
+  if(btn){
+    ev.stopPropagation();
+    const r = await post('/api/artex/tasks/' + encodeURIComponent(btn.dataset.ctl) + '/control', {action: btn.dataset.act});
+    if(!r.ok) alert(r.error || 'control failed');
+    axPoll();
+    return;
+  }
+  const row = ev.target.closest('[data-tid]');
+  if(row){
+    axSel = (axSel === row.dataset.tid) ? '' : row.dataset.tid;
+    axPoll();
+  }
+};
+
+$('axLaunch').onclick = async () => {
+  const url = ($('axUrl').value.trim() || $('url').value.trim());
+  if(!url) return alert('Target URL ထည့်ပါ');
+  $('axLaunch').disabled = true;
+  try{
+    const res = await post('/api/artex/tasks', {
+      url: url,
+      name: $('axName').value.trim(),
+      goal: $('axGoal').value.trim(),
+      timeout_seconds: +$('axTimeout').value || 0,
+      seed_first_intent: $('axSeed').checked
+    });
+    if(!res.ok) alert(res.error || 'launch failed');
+    else { $('axGoal').value = ''; axPoll(); }
+  }finally{ $('axLaunch').disabled = false; }
+};
+
+setInterval(() => { if(tab === 'artex') axPoll(); else axStatusLight(); }, 4000);
+axStatusLight();
+axSyncInputs();
 </script>
 </body>
 </html>"""
@@ -1607,6 +1818,296 @@ user
 guest
 moehtetthar5""",
 }
+
+
+# ---------------------------------------------------------------- ARTEX bridge
+# ARTEX (autonomous pentest console, default 127.0.0.1:8787) runs next to
+# MHT Lab. This bridge is server-side: the ARTEX admin JWT never reaches the
+# browser, and every route below stays behind the same LAB_TOKEN gate.
+ARTEX_URL = os.environ.get("ARTEX_URL", "http://127.0.0.1:8787").rstrip("/")
+ARTEX_PUBLIC_URL = (os.environ.get("ARTEX_PUBLIC_URL", "").strip() or ARTEX_URL).rstrip("/")
+ARTEX_USER = os.environ.get("ARTEX_USER", "ARTEX")
+ARTEX_PASSWORD = os.environ.get("ARTEX_PASSWORD", "")
+ARTEX_TOKEN = os.environ.get("ARTEX_TOKEN", "").strip()
+ARTEX_TIMEOUT = float(os.environ.get("ARTEX_TIMEOUT", "6"))
+
+
+class ArtexBridge:
+    """Thin client for the ARTEX HTTP API."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.token = ARTEX_TOKEN
+        self.base = ARTEX_URL
+        self.last_error = ""
+        self._last_login_try = 0.0
+
+    def _raw(self, method, path, body=None, timeout=None, auth=True):
+        headers = {"Accept": "application/json"}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        if auth and self.token:
+            headers["Authorization"] = "Bearer " + self.token
+        try:
+            r = requests.request(method, self.base + path, json=body, headers=headers,
+                                 timeout=timeout or ARTEX_TIMEOUT, verify=False)
+        except Exception as e:
+            return 0, {"error": str(e)}
+        try:
+            data = r.json()
+        except Exception:
+            data = {"error": (r.text or "")[:300]}
+        return r.status_code, data
+
+    def login(self, username=None, password=None):
+        u = (username or ARTEX_USER or "ARTEX").strip()
+        p = ARTEX_PASSWORD if password is None else password
+        if not p:
+            return False, "no ARTEX password configured"
+        self._last_login_try = time.time()
+        st, data = self._raw("POST", "/api/auth/login", {"username": u, "password": p}, auth=False)
+        if st == 200 and data.get("token"):
+            with self.lock:
+                self.token = data["token"]
+                self.last_error = ""
+            return True, "ok"
+        msg = (data or {}).get("error") or ("HTTP %s" % st)
+        with self.lock:
+            self.last_error = msg
+        return False, msg
+
+    def ensure(self):
+        if self.token:
+            return True
+        if not ARTEX_PASSWORD:
+            return False
+        if time.time() - self._last_login_try < 15:
+            return False
+        ok, _ = self.login()
+        return ok
+
+    def call(self, method, path, body=None, timeout=None):
+        self.ensure()
+        st, data = self._raw(method, path, body, timeout=timeout)
+        if st == 401 and ARTEX_PASSWORD:
+            ok, _ = self.login()
+            if ok:
+                st, data = self._raw(method, path, body, timeout=timeout)
+        return st, data
+
+
+ARTEX = ArtexBridge()
+
+
+def _artex_status():
+    b = ARTEX
+    out = {
+        "ok": True, "online": False, "base_url": b.base, "public_url": ARTEX_PUBLIC_URL,
+        "initialized": None, "authenticated": False, "version": "",
+        "llm_configured": None, "engine_mode": "", "error": "",
+        "tasks_total": 0, "tasks_active": 0,
+    }
+    st, ready = b._raw("GET", "/api/ready", auth=False, timeout=2.5)
+    if st != 200 or not (isinstance(ready, dict) and ready.get("ready")):
+        err = (ready or {}).get("error") if isinstance(ready, dict) else ""
+        if st == 0 or "Connection" in str(err) or "refused" in str(err).lower():
+            err = "ARTEX unreachable at %s — is the stack running?" % b.base
+        out["error"] = err or "ARTEX unreachable"
+        return out
+    out["online"] = True
+    st, auth = b._raw("GET", "/api/auth/status", auth=False, timeout=2.5)
+    if st == 200 and isinstance(auth, dict):
+        out["initialized"] = bool(auth.get("initialized"))
+    if not out["initialized"]:
+        out["error"] = "setup required — open the ARTEX console and set the admin password"
+        return out
+    if not b.ensure():
+        out["error"] = b.last_error or "not authenticated — set ARTEX_PASSWORD"
+        return out
+    st, health = b.call("GET", "/api/health", timeout=3)
+    if st != 200 or not isinstance(health, dict) or not health.get("ok"):
+        out["error"] = (health or {}).get("error") or ("auth failed (HTTP %s)" % st)
+        return out
+    out["authenticated"] = True
+    out["version"] = health.get("version", "") or ""
+    st, stats = b.call("GET", "/api/stats", timeout=3)
+    if st == 200 and isinstance(stats, dict):
+        out["llm_configured"] = bool(stats.get("llm_configured"))
+        out["engine_mode"] = stats.get("engine_mode", "") or ""
+    return out
+
+
+def _artex_tasks():
+    st, data = ARTEX.call("GET", "/api/tasks", timeout=6)
+    if st != 200 or not isinstance(data, dict):
+        return None, (data or {}).get("error") if isinstance(data, dict) else ("HTTP %s" % st)
+    out = []
+    for t in data.get("tasks") or []:
+        f = t.get("findings") or {}
+        out.append({
+            "id": t.get("id", ""),
+            "name": t.get("name") or t.get("description") or ("task " + str(t.get("id", ""))),
+            "description": (t.get("description") or "")[:200],
+            "goal": (t.get("goal") or "")[:400],
+            "status": t.get("status", ""),
+            "paused": bool(t.get("paused")),
+            "in_flight": t.get("in_flight", 0),
+            "goals_total": t.get("goals_total", 0),
+            "goals_met": t.get("goals_met", 0),
+            "findings": {
+                "critical": f.get("critical", 0), "high": f.get("high", 0),
+                "medium": f.get("medium", 0), "low": f.get("low", 0),
+            },
+            "created_at": t.get("created_at", ""),
+            "last_activity": t.get("last_activity_unix", 0),
+        })
+    out.sort(key=lambda x: x.get("last_activity") or 0, reverse=True)
+    return {"tasks": out, "active": data.get("active", "")}, ""
+
+
+def _artex_findings(task_id=""):
+    path = "/api/exploration/findings"
+    if task_id:
+        path += "?task=" + requests.utils.quote(str(task_id), safe="")
+    st, data = ARTEX.call("GET", path, timeout=8)
+    if st != 200:
+        return None, (data or {}).get("error") if isinstance(data, dict) else ("HTTP %s" % st)
+    items = data if isinstance(data, list) else ((data or {}).get("items") or [])
+    out = []
+    for f in items[:200]:
+        assets = []
+        for a in f.get("assets") or []:
+            if isinstance(a, dict):
+                assets.append(a.get("value") or a.get("url") or a.get("host") or a.get("name") or "")
+        out.append({
+            "id": f.get("finding_id") or f.get("id", ""),
+            "name": f.get("name") or f.get("vulnclass") or "finding",
+            "vulnclass": f.get("vulnclass", ""),
+            "severity": (f.get("severity") or "").lower(),
+            "status": f.get("status", ""),
+            "summary": (f.get("summary") or "")[:300],
+            "task_id": f.get("task_id", ""),
+            "assets": [a for a in assets if a][:4],
+        })
+    return out, ""
+
+
+@app.route("/api/artex/status")
+def api_artex_status():
+    return jsonify(_artex_status())
+
+
+@app.route("/api/artex/overview")
+def api_artex_overview():
+    status = _artex_status()
+    out = {"ok": True, "status": status, "tasks": [], "findings": [], "errors": []}
+    if not status.get("authenticated"):
+        return jsonify(out)
+    task_id = (request.args.get("task") or "").strip()
+    tasks, terr = _artex_tasks()
+    if tasks is None:
+        out["errors"].append(terr or "task list failed")
+    else:
+        out["tasks"] = tasks.get("tasks") or []
+        out["active_task"] = tasks.get("active", "")
+    findings, ferr = _artex_findings(task_id)
+    if findings is None:
+        out["errors"].append(ferr or "findings failed")
+    else:
+        out["findings"] = findings
+    return jsonify(out)
+
+
+@app.route("/api/artex/login", methods=["POST"])
+def api_artex_login():
+    cfg = request.json or {}
+    pw = cfg.get("password")
+    ok, msg = ARTEX.login(cfg.get("username") or None, pw if pw else None)
+    if not ok:
+        return jsonify({"ok": False, "error": msg}), 401
+    return jsonify({"ok": True})
+
+
+@app.route("/api/artex/tasks", methods=["GET"])
+def api_artex_tasks():
+    data, err = _artex_tasks()
+    if data is None:
+        return jsonify({"ok": False, "error": err or "artex error", "tasks": []}), 502
+    data["ok"] = True
+    return jsonify(data)
+
+
+@app.route("/api/artex/tasks", methods=["POST"])
+def api_artex_task_create():
+    cfg = request.json or {}
+    url = (cfg.get("url") or "").strip()
+    if not url:
+        return jsonify({"ok": False, "error": "target url required"}), 400
+    parsed = urlparse(url if "://" in url else "http://" + url)
+    host = parsed.netloc or url
+    name = (cfg.get("name") or "").strip() or ("MHT Lab · " + host)
+    goal = (cfg.get("goal") or "").strip()
+    if not goal:
+        goal = (
+            "Perform an authorised security assessment of %s. Map the attack surface, "
+            "identify exploitable vulnerabilities and misconfigurations with captured "
+            "evidence, and report concrete remediation steps. Stay within this single "
+            "target scope and do not touch any other host." % url
+        )
+    description = (cfg.get("description") or "").strip() or (
+        "Authorised assessment of %s launched from MHT Lab." % url
+    )
+    body = {
+        "name": name,
+        "description": description,
+        "goal": goal,
+        "timeout_seconds": int(cfg.get("timeout_seconds") or 0),
+    }
+    if cfg.get("seed_first_intent"):
+        body["seed_first_intent"] = True
+    if cfg.get("target_gate"):
+        body["target_gate"] = True
+    if cfg.get("llm_profile_id"):
+        try:
+            body["llm_profile_id"] = int(cfg["llm_profile_id"])
+        except Exception:
+            pass
+    st, data = ARTEX.call("POST", "/api/tasks", body, timeout=20)
+    if st not in (200, 201):
+        msg = (data or {}).get("error") if isinstance(data, dict) else None
+        return jsonify({"ok": False, "error": msg or ("ARTEX HTTP %s" % st)}), 502
+    return jsonify({"ok": True, "task": data})
+
+
+@app.route("/api/artex/tasks/<tid>")
+def api_artex_task_detail(tid):
+    st, data = ARTEX.call("GET", "/api/tasks/" + requests.utils.quote(str(tid), safe=""), timeout=8)
+    if st != 200:
+        msg = (data or {}).get("error") if isinstance(data, dict) else None
+        return jsonify({"ok": False, "error": msg or ("ARTEX HTTP %s" % st)}), 502
+    return jsonify({"ok": True, "task": data})
+
+
+@app.route("/api/artex/tasks/<tid>/control", methods=["POST"])
+def api_artex_task_control(tid):
+    cfg = request.json or {}
+    action = cfg.get("action", "")
+    if action not in ("pause", "resume"):
+        return jsonify({"ok": False, "error": "action must be pause|resume"}), 400
+    st, data = ARTEX.call("POST", "/api/tasks/%s/control" % requests.utils.quote(str(tid), safe=""),
+                          {"action": action}, timeout=10)
+    if st != 200:
+        msg = (data or {}).get("error") if isinstance(data, dict) else None
+        return jsonify({"ok": False, "error": msg or ("ARTEX HTTP %s" % st)}), 502
+    return jsonify({"ok": True, "result": data})
+
+
+@app.route("/api/artex/findings")
+def api_artex_findings():
+    items, err = _artex_findings((request.args.get("task") or "").strip())
+    if items is None:
+        return jsonify({"ok": False, "error": err or "artex error", "findings": []}), 502
+    return jsonify({"ok": True, "findings": items})
 
 
 @app.route("/")

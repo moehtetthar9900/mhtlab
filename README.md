@@ -20,9 +20,66 @@ No build step, no database, no external services — one Python file, one port, 
 | **Brute force** | Dictionary / password-spray / credential-stuffing against a login form, with automatic CSRF token harvesting (Yii2, Laravel, Django, Rails, Flask-WTF) |
 | **Probe** | `POST /api/probe` — single request, returns status + latency. No load. |
 | **Egress rotation** | Proxy pool and/or IPv6 `/64` — every request leaves from a different address, so a per-IP rate limit stops being the ceiling |
+| **ARTEX engine** | `[ artex ]` tab — launches and monitors the real ARTEX autonomous pentest console (planner + workers, evidence-bound findings) on the same target |
 
 Everything streams to the browser through a 700 ms stats sampler, so the numbers move while the
 run is in progress. State is bounded (`deque(maxlen=...)`) — memory does not grow with run length.
+
+---
+
+## ARTEX integration
+
+MHT Lab is the front door; **ARTEX** is the brain next to it. The real ARTEX app
+(Go binary + Next.js UI + PostgreSQL, from `BaaRai/ARTEX`) runs as its own Docker stack on
+`127.0.0.1:8787`, and MHT Lab talks to it server-side.
+
+```
+browser ──► MHT Lab :8080 ──(X-Lab-Token)──► /api/artex/* ──► ARTEX :8787 ──► PostgreSQL
+                 │                                              │
+                 └─ ddos / brute / probe / rotation (unchanged)  └─ planner + workers + findings
+```
+
+| Piece | What it does |
+|---|---|
+| `[ artex ]` tab | Engine status, launch form (target shared with the ddos panel), live task list with pause/resume, findings stream |
+| `/api/artex/status` | Health + auth + LLM state, engine mode, task/finding counts |
+| `/api/artex/overview?task=` | One-shot poll: status + tasks + findings |
+| `/api/artex/tasks` `POST` | Create an ARTEX task — blank goal auto-composes an authorised-assessment goal for the target |
+| `/api/artex/tasks/<id>/control` | `pause` / `resume` |
+| `/api/artex/findings?task=` | Findings, optionally scoped to one task |
+| `/api/artex/login` `POST` | Optional — stores the ARTEX admin JWT in memory only (never in the browser) |
+
+All of it sits behind the same `LAB_TOKEN` gate. The ARTEX admin JWT stays on the server.
+
+**Environment** (add to `mhtlab.env` / shell):
+
+| Var | Default | Meaning |
+|---|---|---|
+| `ARTEX_URL` | `http://127.0.0.1:8787` | ARTEX API base (server-side) |
+| `ARTEX_PUBLIC_URL` | same as `ARTEX_URL` | URL the browser opens for the ARTEX console |
+| `ARTEX_PASSWORD` | — | ARTEX admin password (username is always `ARTEX`); enables auto-login |
+| `ARTEX_TOKEN` | — | Pre-issued JWT, skips login |
+| `ARTEX_USER` | `ARTEX` | Login username override |
+
+**Bring ARTEX up on a server:**
+
+```bash
+# on the VPS, next to MHT Lab (needs Docker + compose plugin)
+sudo ./deploy/vps/artex-setup.sh
+# optional: set the admin password in the same run
+sudo ARTEX_PASSWORD='your-admin-pass' ./deploy/vps/artex-setup.sh
+```
+
+The script clones ARTEX to `/opt/artex`, generates `.env` + PostgreSQL password, runs
+`docker compose up -d --build`, waits for `/api/ready`, writes `ARTEX_URL` / `ARTEX_PASSWORD`
+into `/opt/mhtlab/mhtlab.env`, and restarts `mhtlab`. First run: open
+`http://127.0.0.1:8787/setup` (or through an SSH tunnel) with the one-time setup token from
+`docker compose logs artex | grep "Setup token"`.
+
+> ARTEX needs an LLM to run workers — configure it in **ARTEX UI → System → LLM**
+> (Anthropic / OpenAI-compatible / local Ollama). Without one the stack is up, tasks are
+> created, but no worker runs. Local quick start on a laptop: same `.env` + `docker compose up -d --build`
+> inside the ARTEX checkout, then `ARTEX_URL=http://127.0.0.1:8787 LAB_TOKEN=... python3 MHTLab.py`.
 
 ---
 
@@ -168,6 +225,7 @@ deploy/vps/               server deployment: systemd + tunnel, always-on
   setup.sh                python, venv, /opt/mhtlab, systemd unit, token
   tunnel.sh               cloudflared install + config migration + service
   auto-deploy.sh          GitHub → VPS: pull, syntax check, restart, rollback
+  artex-setup.sh          ARTEX Docker stack + mhtlab.env wiring (engine for [ artex ] tab)
   GUIDE.md
 
 tools/

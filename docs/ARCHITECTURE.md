@@ -115,3 +115,31 @@ Both deployment paths wrap the same file:
 
 In both cases the app itself is unchanged: it still binds `127.0.0.1`. The tunnel dials outbound,
 so no inbound port is ever opened and no firewall rule is needed beyond SSH.
+
+---
+
+## ARTEX bridge
+
+ARTEX is a separate process (Go binary + embedded Next.js UI + PostgreSQL, Docker stack on
+`127.0.0.1:8787`). MHT Lab does not embed it — it **bridges** it:
+
+```
+browser ──[ artex ] tab──▶ /api/artex/*  (X-Lab-Token)  ──▶ ArtexBridge ──▶ ARTEX :8787
+```
+
+`ArtexBridge` keeps the ARTEX admin JWT in process memory only. It logs in with
+`ARTEX_PASSWORD` (username `ARTEX`) when no `ARTEX_TOKEN` is supplied, retries once on `401`,
+and throttles failed logins so a wrong password cannot trip ARTEX's login rate limiter.
+
+| Route | Backed by |
+|---|---|
+| `GET /api/artex/status` | `/api/ready`, `/api/auth/status`, `/api/health`, `/api/stats` |
+| `GET /api/artex/overview` | status + `/api/tasks` + `/api/exploration/findings` (one poll) |
+| `POST /api/artex/tasks` | `POST /api/tasks` — blank goal is auto-composed with the target URL |
+| `GET /api/artex/tasks/<id>` | `GET /api/tasks/<id>` |
+| `POST /api/artex/tasks/<id>/control` | `POST /api/tasks/<id>/control` (`pause` / `resume`) |
+| `GET /api/artex/findings` | `GET /api/exploration/findings[?task=]` |
+| `POST /api/artex/login` | `POST /api/auth/login` (optional; stores token in memory) |
+
+When ARTEX is down or unconfigured every route returns `online: false` / `authenticated: false`
+with a human-readable `error`; the load/brute/probe panels are unaffected.
