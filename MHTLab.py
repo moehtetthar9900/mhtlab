@@ -1869,7 +1869,7 @@ function axRender(d){
   if(s.version) chips += `<div class="code">ver <b>${esc(s.version)}</b></div>`;
   if(s.online) chips += `<div class="code">auth <b style="color:${s.authenticated ? 'var(--green)' : 'var(--amber)'}">${s.authenticated ? 'ok' : (s.initialized ? 'locked' : 'setup')}</b></div>`;
   if(s.authenticated){
-    chips += `<div class="code">llm <b style="color:${s.llm_configured ? 'var(--green)' : 'var(--amber)'}">${s.llm_configured ? 'ready' : 'not set'}</b></div>`;
+    chips += `<div class="code">llm <b style="color:${s.llm_configured === true ? 'var(--green)' : (s.llm_configured === false ? 'var(--amber)' : 'var(--dim)')}">${s.llm_configured === true ? 'ready' : (s.llm_configured === false ? 'not set' : 'checking')}</b></div>`;
     chips += `<div class="code">mode <b>${esc(s.engine_mode || 'idle')}</b></div>`;
   }
   if(d.tasks) chips += `<div class="code">tasks <b>${d.tasks.length}</b></div>`;
@@ -2248,6 +2248,7 @@ class ArtexBridge:
         self.base = ARTEX_URL
         self.last_error = ""
         self._last_login_try = 0.0
+        self._login_block_until = 0.0
 
     def _raw(self, method, path, body=None, timeout=None, auth=True):
         headers = {"Accept": "application/json"}
@@ -2271,14 +2272,33 @@ class ArtexBridge:
         p = ARTEX_PASSWORD if password is None else password
         if not p:
             return False, "no ARTEX password configured"
-        self._last_login_try = time.time()
+        now = time.time()
+        if now < self._login_block_until:
+            msg = "ARTEX login rate-limited — retrying in %ds" % int(self._login_block_until - now + 1)
+            with self.lock:
+                self.last_error = msg
+            return False, msg
+        self._last_login_try = now
         st, data = self._raw("POST", "/api/auth/login", {"username": u, "password": p}, auth=False)
         if st == 200 and data.get("token"):
             with self.lock:
                 self.token = data["token"]
                 self.last_error = ""
+                self._login_block_until = 0.0
             return True, "ok"
         msg = (data or {}).get("error") or ("HTTP %s" % st)
+        if st == 429:
+            # ARTEX locks the IP for the Retry-After window after too many login
+            # attempts; hammering it again only keeps us locked out.
+            wait = 120
+            m = re.search(r"(\d+)\s*second", str(msg))
+            if m:
+                wait = min(max(int(m.group(1)), 5), 3600)
+            with self.lock:
+                self._login_block_until = time.time() + wait
+        elif st in (400, 401, 403):
+            with self.lock:
+                self._login_block_until = time.time() + 15
         with self.lock:
             self.last_error = msg
         return False, msg
@@ -2288,6 +2308,8 @@ class ArtexBridge:
             return True
         if not ARTEX_PASSWORD:
             return False
+        if time.time() < self._login_block_until:
+            return False
         if time.time() - self._last_login_try < 15:
             return False
         ok, _ = self.login()
@@ -2296,7 +2318,7 @@ class ArtexBridge:
     def call(self, method, path, body=None, timeout=None):
         self.ensure()
         st, data = self._raw(method, path, body, timeout=timeout)
-        if st == 401 and ARTEX_PASSWORD:
+        if st == 401 and ARTEX_PASSWORD and time.time() >= self._login_block_until:
             ok, _ = self.login()
             if ok:
                 st, data = self._raw(method, path, body, timeout=timeout)
@@ -2341,6 +2363,9 @@ def _artex_status():
     if st == 200 and isinstance(stats, dict):
         out["llm_configured"] = bool(stats.get("llm_configured"))
         out["engine_mode"] = stats.get("engine_mode", "") or ""
+    else:
+        err = (stats or {}).get("error") if isinstance(stats, dict) else ""
+        out["error"] = b.last_error or err or ("ARTEX stats HTTP %s" % st)
     return out
 
 
