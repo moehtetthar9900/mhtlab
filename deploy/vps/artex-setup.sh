@@ -126,8 +126,9 @@ ARTEX_BASE="http://127.0.0.1:$ARTEX_PORT"
 if curl -sf -m 5 "$ARTEX_BASE/api/auth/status" | grep -q '"initialized":true'; then
   ok "admin password ရှိပြီးသား"
 else
+  # log line: "... Setup token for the /setup page: <32 hex>" — take the hex, not the prose
   SETUP_TOKEN="$(docker compose -f "$ARTEX_DIR/docker-compose.yml" logs artex 2>&1 \
-      | grep -i 'Setup token' | tail -1 | sed 's/.*[Ss]etup [Tt]oken[: ]*//' | tr -d '[:space:]' || true)"
+      | grep -i 'Setup token' | grep -oE '[0-9a-f]{32}' | tail -1 || true)"
   if [[ -z "$SETUP_TOKEN" ]]; then
     warn "setup token မ တွေ့ — log ကို စစ်ပါ: docker compose -f $ARTEX_DIR/docker-compose.yml logs artex | grep -i 'setup token'"
   else
