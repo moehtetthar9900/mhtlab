@@ -1212,7 +1212,32 @@ PAGE = r"""<!DOCTYPE html>
   .ax-sev.low{color:var(--blue)}
   .ax-finding{padding:4px 0;line-height:1.55}
   .ax-finding .ax-sum{color:var(--dim);font-size:11px}
+  .ax-finding.clickable{cursor:pointer;padding:5px 6px;margin:0 -6px;border-radius:2px}
+  .ax-finding.clickable:hover{background:rgba(0,255,156,.07)}
+  .ax-finding .ax-more{color:var(--green2);font-size:10px;margin-left:6px;white-space:nowrap}
   .ax-act{margin-left:6px;padding:2px 7px;font-size:10px}
+  .ax-modal{position:fixed;inset:0;z-index:70;background:rgba(3,8,7,.84);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);display:flex;align-items:flex-start;justify-content:center;padding:28px 14px;overflow:auto}
+  .ax-modal[hidden]{display:none}
+  .ax-modal-card{width:min(880px,100%);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:18px 20px 22px;box-shadow:0 24px 70px rgba(0,0,0,.6)}
+  .ax-modal-head{display:flex;align-items:flex-start;gap:12px;justify-content:space-between}
+  .ax-modal-title{font-size:15px;font-weight:700;line-height:1.45;word-break:break-word}
+  .ax-x{background:transparent;border:1px solid var(--line);color:var(--dim);cursor:pointer;font-size:11px;letter-spacing:.06em;padding:3px 9px;border-radius:2px;line-height:1.4;white-space:nowrap;text-transform:uppercase}
+  .ax-x:hover{color:var(--red);border-color:rgba(255,51,85,.5)}
+  .ax-sec{margin-top:16px}
+  .ax-sec h3{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);font-weight:600;margin-bottom:6px}
+  .ax-box{background:#060a0d;border:1px solid var(--line);border-radius:2px;padding:10px 12px;font-size:12px;line-height:1.65;white-space:pre-wrap;word-break:break-word;max-height:280px;overflow:auto;color:var(--txt)}
+  .ax-md{background:#060a0d;border:1px solid var(--line);border-radius:2px;padding:12px 14px;font-size:12px;line-height:1.7;max-height:360px;overflow:auto}
+  .ax-md .h{color:var(--green);font-weight:700;margin-top:12px;margin-bottom:2px}
+  .ax-md .h:first-child{margin-top:0}
+  .ax-md ul{margin:4px 0 6px 18px}
+  .ax-md code{color:var(--green2)}
+  .ax-bind{border:1px solid var(--line);border-radius:2px;padding:8px 10px;margin-top:8px;background:rgba(255,255,255,.015)}
+  .ax-bind-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:11.5px}
+  .ax-role{font-size:10px;text-transform:uppercase;letter-spacing:.08em;padding:1px 6px;border-radius:2px;border:1px solid var(--line);color:var(--green2)}
+  .ax-role.proof{color:var(--red);border-color:rgba(255,51,85,.4)}
+  .ax-role.baseline{color:var(--blue);border-color:rgba(77,166,255,.35)}
+  .ax-bind pre{background:#060a0d;border:1px solid var(--line);border-radius:2px;padding:7px 9px;font-size:11px;line-height:1.55;white-space:pre-wrap;word-break:break-word;max-height:170px;overflow:auto;margin-top:4px;color:var(--txt)}
+  .ax-bind .lbl{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);margin-top:8px}
   .hint{font-size:11px;color:var(--dim);margin-top:10px;line-height:1.6}
   .hint:empty{display:none}
   /* ---------- auth gate ---------- */
@@ -1555,8 +1580,20 @@ PAGE = r"""<!DOCTYPE html>
         <div class="card" style="margin-top:14px">
           <h2>artex_findings</h2>
           <div class="log" id="axFindings" style="height:230px"><div>—</div></div>
+          <div class="hint">Finding ကို click ရင် report, evidence, bound traffic (request/response) တွေကို popup ထဲမှာ အသေးစိတ် ကြည့်လို့ရတယ်။</div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <div id="axModal" class="ax-modal" hidden>
+    <div class="ax-modal-card">
+      <div class="ax-modal-head">
+        <div class="ax-modal-title" id="axmTitle">…</div>
+        <button class="ax-x" id="axmClose" type="button">close ✕</button>
+      </div>
+      <div class="codes" id="axmMeta"></div>
+      <div id="axmBody"></div>
     </div>
   </div>
 
@@ -1674,6 +1711,7 @@ function showTab(name){
   $('membersWrap').style.display = tab === 'members' ? '' : 'none';
   try{ history.replaceState(null, '', '#' + tab); }catch(e){}
   if(tab === 'artex'){ axSyncInputs(); axPoll(); }
+  else { const am = $('axModal'); if(am) am.hidden = true; }
   if(tab === 'members'){ mLoad(); }
 }
 document.querySelectorAll('.tab').forEach(t => t.onclick = () => showTab(t.dataset.tab));
@@ -1963,7 +2001,7 @@ function axRender(d){
   $('axFindings').innerHTML = fs.length ? fs.map(f => {
     const sev = f.severity || 'low';
     const asset = (f.assets && f.assets.length) ? ' — ' + esc(f.assets.join(', ')) : '';
-    return `<div class="ax-finding"><span class="ax-sev ${esc(sev)}">[${esc(sev)}]</span> ${esc(f.name)}${asset}` +
+    return `<div class="ax-finding clickable" data-fid="${esc(f.id)}"><span class="ax-sev ${esc(sev)}">[${esc(sev)}]</span> ${esc(f.name)}${asset}<span class="ax-more">› details</span>` +
       (f.summary ? `<div class="ax-sum">${esc(f.summary)}</div>` : '') + `</div>`;
   }).join('') : '<div>no findings yet</div>';
 }
@@ -2011,6 +2049,94 @@ $('axTasks').onclick = async (ev) => {
     axSel = (axSel === row.dataset.tid) ? '' : row.dataset.tid;
     axPoll();
   }
+};
+
+/* ---------------- finding detail modal ---------------- */
+function mdToHtml(md){
+  const inline = s => esc(s).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');
+  const lines = String(md || '').replace(/\r/g, '').split('\n');
+  const out = []; let inList = false;
+  const closeList = () => { if(inList){ out.push('</ul>'); inList = false; } };
+  for(const raw of lines){
+    const line = raw.trimEnd();
+    if(!line.trim()){ closeList(); continue; }
+    let m;
+    if((m = line.match(/^#{1,6}\s+(.*)$/))){ closeList(); out.push('<div class="h">' + inline(m[1]) + '</div>'); }
+    else if((m = line.match(/^\s*[-*]\s+(.*)$/)) || (m = line.match(/^\s*\d+\.\s+(.*)$/))){ if(!inList){ out.push('<ul>'); inList = true; } out.push('<li>' + inline(m[1]) + '</li>'); }
+    else { closeList(); out.push('<div>' + inline(line) + '</div>'); }
+  }
+  closeList();
+  return out.join('');
+}
+
+function axCloseModal(){ $('axModal').hidden = true; }
+$('axmClose').onclick = axCloseModal;
+$('axModal').onclick = (ev) => { if(ev.target === $('axModal')) axCloseModal(); };
+document.addEventListener('keydown', (ev) => { if(ev.key === 'Escape' && !$('axModal').hidden) axCloseModal(); });
+
+async function axOpenFinding(fid){
+  const modal = $('axModal');
+  $('axmTitle').innerHTML = '<span style="color:var(--dim)">loading finding #' + esc(fid) + '…</span>';
+  $('axmMeta').innerHTML = ''; $('axmBody').innerHTML = '';
+  modal.hidden = false;
+  try{
+    const [d, t] = await Promise.all([
+      (await apiFetch('/api/artex/findings/' + encodeURIComponent(fid))).json(),
+      (await apiFetch('/api/artex/findings/' + encodeURIComponent(fid) + '/traffic')).json()
+    ]);
+    if(!d.ok){ $('axmTitle').textContent = '! ' + (d.error || 'finding load failed'); return; }
+    const f = d.finding || {};
+    const sev = (f.severity || 'low').toLowerCase();
+    $('axmTitle').innerHTML = `<span class="ax-sev ${esc(sev)}">[${esc(sev)}]</span> ${esc(f.name || 'finding')}`;
+    const chips = [];
+    chips.push(`status <b>${esc(f.status || '—')}</b>`);
+    if(f.vulnclass) chips.push(`class <b>${esc(f.vulnclass)}</b>`);
+    if(f.verification_status) chips.push(`verified <b style="color:${f.verification_status === 'verified' ? 'var(--green)' : 'var(--dim)'}">${esc(f.verification_status)}</b>`);
+    if(f.poe_level != null) chips.push(`poe <b>${esc(f.poe_level)}</b>`);
+    if(f.traffic_count != null) chips.push(`traffic <b>${esc(f.traffic_count)}</b>`);
+    if(f.report_state && f.report_state !== 'none') chips.push(`report <b>${esc(f.report_state)}</b>`);
+    if(f.task_id) chips.push(`task <b>#${esc(f.task_id)}</b>`);
+    if(f.ts) chips.push(`time <b>${esc(f.ts)}</b>`);
+    $('axmMeta').innerHTML = chips.map(c => `<div class="code">${c}</div>`).join('');
+    const parts = [];
+    const assets = (f.assets || []).map(a => a.label || a.value || a.url || a.host || '').filter(Boolean);
+    if(assets.length) parts.push(`<div class="ax-sec"><h3>assets</h3><div class="ax-box">${esc(assets.join('\n'))}</div></div>`);
+    if(f.summary) parts.push(`<div class="ax-sec"><h3>summary</h3><div class="ax-box">${esc(f.summary)}</div></div>`);
+    if(f.report) parts.push(`<div class="ax-sec"><h3>report</h3><div class="ax-md">${mdToHtml(f.report)}</div></div>`);
+    else parts.push(`<div class="ax-sec"><h3>report</h3><div class="ax-box">report မရှိသေးပါ</div></div>`);
+    if(f.evidence) parts.push(`<div class="ax-sec"><h3>evidence</h3><div class="ax-box">${esc(f.evidence)}</div></div>`);
+    if(f.counterevidence) parts.push(`<div class="ax-sec"><h3>counterevidence</h3><div class="ax-box">${esc(f.counterevidence)}</div></div>`);
+    if(f.confidence_rationale) parts.push(`<div class="ax-sec"><h3>confidence rationale</h3><div class="ax-box">${esc(f.confidence_rationale)}</div></div>`);
+    const binds = ((t && t.ok === false) ? [] : (t.bindings || []));
+    parts.push(`<div class="ax-sec"><h3>bound traffic (${binds.length})</h3>` + (binds.length ? binds.map(b => {
+      const s = b.snapshot || {};
+      const role = (b.role || 'supporting').toLowerCase();
+      const stc = (s.status != null && s.status < 400) ? 'var(--green2)' : 'var(--red)';
+      return `<div class="ax-bind" data-bid="${esc(b.id)}">` +
+        `<div class="ax-bind-head"><span class="ax-role ${esc(role)}">${esc(role)}</span><b>${esc(s.method || '')}</b> <span style="word-break:break-all">${esc(s.url || '')}</span> <span style="color:${stc}">${esc(s.status != null ? s.status : '')}</span> <span style="color:var(--dim)">${esc(s.resp_len != null ? s.resp_len + 'B' : '')}</span></div>` +
+        (b.note ? `<div style="color:var(--dim);font-size:11px;margin-top:4px">${esc(b.note)}</div>` : '') +
+        `<div class="ax-bind-body" data-bid="${esc(b.id)}"></div></div>`;
+    }).join('') : '<div class="ax-box">bound traffic မရှိပါ</div>') + `</div>`);
+    $('axmBody').innerHTML = parts.join('');
+    binds.forEach(async b => {
+      try{
+        const r = await (await apiFetch('/api/artex/findings/' + encodeURIComponent(fid) + '/traffic/' + encodeURIComponent(b.id))).json();
+        const host = Array.from($('axmBody').querySelectorAll('.ax-bind-body')).find(x => x.dataset.bid === String(b.id));
+        if(!host) return;
+        if(!r.ok){ host.innerHTML = `<div class="lbl" style="color:var(--red)">! ${esc(r.error || 'load failed')}</div>`; return; }
+        const det = r.detail || {};
+        const req = (det.request && det.request.content) || '';
+        const res = (det.response && det.response.content) || '';
+        host.innerHTML = `<div class="lbl">request body</div><pre>${esc(req || '—')}</pre><div class="lbl">response body</div><pre>${esc(res || '—')}</pre>`;
+      }catch(e){}
+    });
+  }catch(e){
+    $('axmTitle').textContent = '! finding load error';
+  }
+}
+$('axFindings').onclick = (ev) => {
+  const row = ev.target.closest('[data-fid]');
+  if(row) axOpenFinding(row.dataset.fid);
 };
 
 $('axLaunch').onclick = async () => {
@@ -2764,6 +2890,34 @@ def api_artex_findings():
     if items is None:
         return jsonify({"ok": False, "error": err or "artex error", "findings": []}), 502
     return jsonify({"ok": True, "findings": items})
+
+
+@app.route("/api/artex/findings/<fid>")
+def api_artex_finding_detail(fid):
+    st, data = ARTEX.call("GET", "/api/exploration/findings/" + requests.utils.quote(str(fid), safe=""), timeout=10)
+    if st != 200:
+        msg = (data or {}).get("error") if isinstance(data, dict) else None
+        return jsonify({"ok": False, "error": msg or ("ARTEX HTTP %s" % st)}), 502
+    return jsonify({"ok": True, "finding": data})
+
+
+@app.route("/api/artex/findings/<fid>/traffic")
+def api_artex_finding_traffic(fid):
+    st, data = ARTEX.call("GET", "/api/exploration/findings/%s/traffic" % requests.utils.quote(str(fid), safe=""), timeout=10)
+    if st != 200:
+        msg = (data or {}).get("error") if isinstance(data, dict) else None
+        return jsonify({"ok": False, "error": msg or ("ARTEX HTTP %s" % st)}), 502
+    return jsonify({"ok": True, "bindings": (data or {}).get("bindings") or [], "raw": data})
+
+
+@app.route("/api/artex/findings/<fid>/traffic/<bid>")
+def api_artex_finding_traffic_detail(fid, bid):
+    st, data = ARTEX.call("GET", "/api/exploration/findings/%s/traffic/%s" % (
+        requests.utils.quote(str(fid), safe=""), requests.utils.quote(str(bid), safe="")), timeout=10)
+    if st != 200:
+        msg = (data or {}).get("error") if isinstance(data, dict) else None
+        return jsonify({"ok": False, "error": msg or ("ARTEX HTTP %s" % st)}), 502
+    return jsonify({"ok": True, "detail": data})
 
 
 @app.route("/")
