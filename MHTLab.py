@@ -2902,7 +2902,8 @@ def _extract_creds(text):
             if key in seen:
                 continue
             seen.add(key)
-            out.append({"user": u, "pass": p})
+            why = "evidence ထဲမှာ HTTP 200 နဲ့ တွဲပါတယ်" if not need_ctx else "evidence ထဲမှာ success စာသားနဲ့ တွဲပါတယ်"
+            out.append({"user": u, "pass": p, "why": why})
             if len(out) >= 8:
                 return out
     return out
