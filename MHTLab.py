@@ -1433,6 +1433,13 @@ PAGE = r"""<!DOCTYPE html>
         </div>
         <div class="hint">ဗလာ ထားရင် login page ကနေ field name ကို အလိုအလျောက် ရှာတယ်</div>
 
+        <label>Engine</label>
+        <select id="bfengine">
+          <option value="local">local — fast HTTP engine</option>
+          <option value="artex">ARTEX agent — LLM driven</option>
+        </select>
+        <div class="hint" id="bfengineHint">local: site server ကနေ တိုက်ရိုက် — မြန်၊ bulk အတွက်။ ARTEX: VPS sandbox worker က run တယ် — success detection / CSRF / form logic ကို agent က ဆင်ခြင်တွေးတယ်၊ နှေးတယ်၊ LLM token ကုန်တယ်။</div>
+
         <div class="row">
           <div>
             <label>Strategy</label>
@@ -1708,6 +1715,13 @@ $('runBrute').onclick = async () => {
   };
   if(!cfg.url) return alert('Login URL ထည့်ပါ');
   if(!cfg.usernames.trim() || !cfg.passwords.trim()) return alert('username / password ထည့်ပါ');
+  if($('bfengine').value === 'artex'){
+    const ax = await post('/api/artex/spray', cfg);
+    if(!ax.ok){ return alert(ax.error || 'ARTEX error'); }
+    alert('ARTEX task #' + (ax.task && ax.task.id || '?') + ' ဖန်တီးပြီ — [ artex ] tab မှာ progress / findings ကြည့်ပါ');
+    showTab('artex');
+    return;
+  }
   const res = await post('/api/start', cfg);
   if(!res.ok) alert(res.error);
   else { $('stopBtn').disabled = false; }
@@ -2517,19 +2531,90 @@ def api_artex_task_create():
     # this ARTEX's agent adds the host as an unapproved agent scope and every
     # sandbox tool call fails with "egress denied: IP ... is not in task scope".
     tid = (data or {}).get("id") if isinstance(data, dict) else None
+    _artex_approve_scope(tid, parsed)
+    return jsonify({"ok": True, "task": data})
+
+
+def _artex_approve_scope(tid, parsed):
     scope_host = (parsed.hostname or "").strip()
-    if tid and scope_host:
-        try:
-            ipaddress.ip_address(scope_host)
-            scope_kind = "ip"
-        except ValueError:
-            scope_kind = "domain"
-        try:
-            ARTEX.call("POST", "/api/tasks/%s/scope" % requests.utils.quote(str(tid), safe=""),
-                       {"kind": scope_kind, "value": scope_host,
-                        "reason": "MHT Lab target URL approved by operator"}, timeout=10)
-        except Exception:
-            pass
+    if not (tid and scope_host):
+        return
+    try:
+        ipaddress.ip_address(scope_host)
+        scope_kind = "ip"
+    except ValueError:
+        scope_kind = "domain"
+    try:
+        ARTEX.call("POST", "/api/tasks/%s/scope" % requests.utils.quote(str(tid), safe=""),
+                   {"kind": scope_kind, "value": scope_host,
+                    "reason": "MHT Lab target URL approved by operator"}, timeout=10)
+    except Exception:
+        pass
+
+
+@app.route("/api/artex/spray", methods=["POST"])
+def api_artex_spray():
+    """Launch an ARTEX task that runs a credential spray against a login URL."""
+    cfg = request.json or {}
+    url = (cfg.get("url") or "").strip()
+    if not url:
+        return jsonify({"ok": False, "error": "login url required"}), 400
+    users = [u.strip() for u in (cfg.get("usernames") or "").splitlines() if u.strip()]
+    pwds = [p.strip() for p in (cfg.get("passwords") or "").splitlines() if p.strip()]
+    if not users or not pwds:
+        return jsonify({"ok": False, "error": "need at least one username and one password"}), 400
+    parsed = urlparse(url if "://" in url else "http://" + url)
+    host = parsed.netloc or url
+    bf_mode = cfg.get("bf_mode") or "spray"
+    strategy = {
+        "spray": "password spray — try one password across every username before moving to the next password",
+        "dictionary": "dictionary — try every password for every username",
+        "stuffing": "credential stuffing — try the username/password pairs in order",
+    }.get(bf_mode, "password spray — one password across every username")
+    try:
+        delay = max(0.0, float(cfg.get("delay") or 0))
+    except Exception:
+        delay = 0.0
+    marker = (cfg.get("success_marker") or "").strip()
+    uf = (cfg.get("user_field") or "").strip() or "auto-detect from the login form"
+    pf = (cfg.get("pass_field") or "").strip() or "auto-detect from the login form"
+    try:
+        timeout_s = int(cfg.get("timeout_seconds") or 0)
+    except Exception:
+        timeout_s = 0
+
+    body = {
+        "name": "MHT Lab spray · " + host,
+        "description": "Authorised credential spray against %s launched from MHT Lab." % url,
+        "goal": (
+            "Perform an authorised credential-strength test (%s) against the login endpoint %s.\n"
+            "Usernames (%d): %s\nPasswords (%d): %s\n"
+            "Login form: user field = %s, password field = %s.\n"
+            "Success detection: %s\n"
+            "Throttle: wait %ss between attempts; never exceed 5 requests/second.\n"
+            "Run the whole spray from one sandbox script (curl or python3 urllib) instead of one tool call per attempt. "
+            "The sandbox has no direct network: curl/urllib honor HTTP(S)_PROXY, Python `requests` is NOT installed, "
+            "and raw sockets fail. Do not ask the operator for help.\n"
+            "If a valid credential pair is found, record it as a finding with the HTTP request/response evidence "
+            "and stop testing that account. Stay strictly within %s; do not test other hosts or other attack classes."
+            % (
+                strategy, url,
+                len(users), ", ".join(users[:60]),
+                len(pwds), ", ".join(pwds[:60]),
+                uf, pf,
+                ('the login response contains the success marker "%s" or otherwise proves a logged-in session' % marker)
+                if marker else "a logged-in session / redirect / different response from failed attempts",
+                delay, parsed.hostname or host,
+            )
+        ),
+        "timeout_seconds": timeout_s,
+    }
+    st, data = ARTEX.call("POST", "/api/tasks", body, timeout=20)
+    if st not in (200, 201):
+        msg = (data or {}).get("error") if isinstance(data, dict) else None
+        return jsonify({"ok": False, "error": msg or ("ARTEX HTTP %s" % st)}), 502
+    tid = (data or {}).get("id") if isinstance(data, dict) else None
+    _artex_approve_scope(tid, parsed)
     return jsonify({"ok": True, "task": data})
 
 
