@@ -1225,9 +1225,16 @@ PAGE = r"""<!DOCTYPE html>
   .gbtn svg{width:18px;height:18px}
   .auth-user{font-size:12px;color:var(--green);margin-top:12px;word-break:break-all;min-height:1px}
   .auth-actions{display:flex;gap:8px;justify-content:center;margin-top:14px;flex-wrap:wrap}
-  .user-chip{display:flex;align-items:center;gap:8px;text-transform:none;letter-spacing:0}
-  .user-chip img{width:22px;height:22px;border-radius:50%;display:none}
-  .user-chip img[src]{display:block}
+  .acct{position:relative}
+  .acct-btn{display:flex;align-items:center;gap:8px;cursor:pointer;font-family:inherit;background:transparent;color:inherit;text-transform:none;letter-spacing:0}
+  .acct-btn img{width:22px;height:22px;border-radius:50%;display:none}
+  .acct-btn img[src]{display:block}
+  .acct-btn .caret{font-size:10px;opacity:.7}
+  .acct-menu{position:absolute;right:0;top:calc(100% + 6px);min-width:210px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px;z-index:50;box-shadow:0 16px 40px rgba(0,0,0,.5);display:flex;flex-direction:column;gap:4px}
+  .acct-menu[hidden]{display:none}
+  .acct-menu button{background:transparent;border:0;color:var(--txt);font-family:inherit;font-size:12px;text-align:left;padding:9px 12px;border-radius:8px;cursor:pointer;width:100%;text-transform:none;letter-spacing:0}
+  .acct-menu button:hover{background:rgba(0,255,156,.08);color:var(--green)}
+  .acct-menu #acctSignOut:hover{background:rgba(255,51,85,.1);color:var(--red)}
   /* ---------- members panel ---------- */
   .mstat{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}
   .mstat .box{border:1px solid var(--line);border-radius:12px;padding:12px 8px;text-align:center;background:var(--panel2)}
@@ -1325,7 +1332,13 @@ PAGE = r"""<!DOCTYPE html>
     <div class="hdr-right">
       <div class="pill" id="axPill" title="ARTEX engine"><span class="live" id="axDot"></span><span id="axTxt">artex ?</span></div>
       <div class="pill" id="stateTag"><span class="live" id="dot"></span><span id="stateTxt">idle</span></div>
-      <div class="pill user-chip" id="userChip" style="display:none"><img id="userPic" alt=""><span id="userMail"></span><button class="btn-sm" id="signOut" style="text-transform:uppercase;padding:3px 8px">sign out</button></div>
+      <div class="acct" id="userChip" style="display:none">
+        <button class="pill acct-btn" id="acctBtn" type="button"><img id="userPic" alt=""><span id="userMail"></span><span class="caret">▾</span></button>
+        <div class="acct-menu" id="acctMenu" hidden>
+          <button type="button" id="acctMember" style="display:none">member စီမံခန့်ခွဲမှု</button>
+          <button type="button" id="acctSignOut">sign out</button>
+        </div>
+      </div>
       <input id="token" placeholder="access token" autocomplete="off" spellcheck="false">
     </div>
   </header>
@@ -1340,7 +1353,6 @@ PAGE = r"""<!DOCTYPE html>
     <div class="tab on" data-tab="ddos">[ ddos ]</div>
     <div class="tab" data-tab="brute">[ brute ]</div>
     <div class="tab" data-tab="artex">[ artex ]</div>
-    <div class="tab" data-tab="members" id="tabMembers" style="display:none">[ members ]</div>
   </div>
 
   <div class="grid2" id="mainGrid">
@@ -1617,7 +1629,7 @@ async function apiFetch(path, opts){
   opts = opts || {};
   const h = Object.assign({}, opts.headers || {});
   const t = localStorage.getItem('lab_token');
-  if(t) h['X-Lab-Token'] = t;
+  if(t && !fbEnabled) h['X-Lab-Token'] = t;
   if(fbUser){
     try{ h['Authorization'] = 'Bearer ' + await fbUser.getIdToken(); }catch(e){}
   }
@@ -1629,10 +1641,9 @@ async function apiFetch(path, opts){
   return r;
 }
 
-document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
-  document.querySelectorAll('.tab').forEach(x => x.classList.remove('on'));
-  t.classList.add('on');
-  tab = t.dataset.tab;
+function showTab(name){
+  tab = name;
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x.dataset.tab === name));
   $('panel-ddos').style.display = tab === 'ddos' ? '' : 'none';
   $('panel-brute').style.display = tab === 'brute' ? '' : 'none';
   $('panel-presets').style.display = tab === 'ddos' ? '' : 'none';
@@ -1643,7 +1654,8 @@ document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
   try{ history.replaceState(null, '', '#' + tab); }catch(e){}
   if(tab === 'artex'){ axSyncInputs(); axPoll(); }
   if(tab === 'members'){ mLoad(); }
-});
+}
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => showTab(t.dataset.tab));
 
 async function post(path, data){
   const r = await apiFetch(path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data||{})});
@@ -1970,7 +1982,11 @@ $('googleBtn').onclick = async () => {
 };
 $('authRefresh').onclick = () => location.reload();
 $('authOut').onclick = async () => { try{ await fbAuth.signOut(); }catch(e){} location.reload(); };
-$('signOut').onclick = async () => { try{ await fbAuth.signOut(); }catch(e){} localStorage.removeItem('lab_token'); location.reload(); };
+function acctClose(){ $('acctMenu').hidden = true; }
+$('acctBtn').onclick = (ev) => { ev.stopPropagation(); $('acctMenu').hidden = !$('acctMenu').hidden; };
+document.addEventListener('click', (ev) => { if(!ev.target.closest('.acct')) acctClose(); });
+$('acctMember').onclick = () => { acctClose(); showTab('members'); };
+$('acctSignOut').onclick = async () => { acctClose(); try{ await fbAuth.signOut(); }catch(e){} localStorage.removeItem('lab_token'); location.reload(); };
 
 function startApp(){
   if(window.__started) return;
@@ -2010,9 +2026,9 @@ async function authBoot(){
         $('userChip').style.display = '';
         $('userMail').textContent = u.email || user.email || '';
         if(u.picture) $('userPic').src = u.picture;
-        if(u.role === 'admin') $('tabMembers').style.display = '';
+        if(u.role === 'admin') $('acctMember').style.display = '';
         startApp();
-        if(location.hash === '#members' && u.role === 'admin') $('tabMembers').click();
+        if(location.hash === '#members' && u.role === 'admin') showTab('members');
       } else {
         showGate(st === 'rejected' ? 'rejected' : 'pending', u.email || user.email || '');
       }
