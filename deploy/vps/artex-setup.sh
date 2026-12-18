@@ -89,31 +89,44 @@ mkdir -p "$ARTEX_DIR/data" "$ARTEX_DIR/keys"
 # to 1.00, as there are only 1 CPUs available") — every task then pauses with
 # "runner unavailable". Clamp the quota to the host CPU count (override with
 # ARTEX_WORKER_CPUS), build a local runner image and point compose at it.
-# Idempotent, and re-applied after the `git reset --hard` in step 2.
+#
+# The image MUST be built from the same release tag as the published engine and
+# worker images (ARTEX_IMAGE_TAG): a runner from a newer checkout passes flags
+# (e.g. --landlock=...) that an older worker's artex-exec-wrap rejects with
+# "usage: artex-exec-wrap ..." on every Bash call.
 HOST_CPUS="$(nproc 2>/dev/null || echo 2)"
 if [[ "${HOST_CPUS:-2}" -lt 2 ]]; then
   step "3b/6  runner CPU patch (host ${HOST_CPUS} vCPU)"
-  python3 - "$ARTEX_DIR" <<'PY' || warn "runner patch မ ရ — upstream ပြောင်းသွားနိုင်တယ်"
+  TAG="$(grep -E '^ARTEX_IMAGE_TAG=' "$ARTEX_DIR/.env" 2>/dev/null | cut -d= -f2 | tr -d '[:space:]')"
+  TAG="${TAG:-0.7.1}"
+  RUNNER_IMG="artex-runner:${TAG}-local"
+
+  # compose: allow ARTEX_RUNNER_IMAGE to override the runner image
+  python3 - "$ARTEX_DIR/docker-compose.ghcr.yml" <<'PY_COMPOSE' || warn "compose patch မ ရ"
+import sys
+p = sys.argv[1]
+try:
+    s = open(p).read()
+except OSError:
+    raise SystemExit(0)
+old = "    image: ghcr.io/baarai/artex-runner:${ARTEX_IMAGE_TAG:-0.7.1}"
+new = "    image: ${ARTEX_RUNNER_IMAGE:-ghcr.io/baarai/artex-runner:${ARTEX_IMAGE_TAG:-0.7.1}}"
+if old in s and "ARTEX_RUNNER_IMAGE" not in s:
+    s = s.replace(old, new, 1)
+anchor = "      ARTEX_WORKER_MEMORY_MIB: ${ARTEX_WORKER_MEMORY_MIB:-}\n"
+if "ARTEX_WORKER_CPUS" not in s and anchor in s:
+    s = s.replace(anchor, anchor + "      ARTEX_WORKER_CPUS: ${ARTEX_WORKER_CPUS:-}\n", 1)
+open(p, "w").write(s)
+PY_COMPOSE
+  grep -q '^ARTEX_RUNNER_IMAGE=' "$ARTEX_DIR/.env" 2>/dev/null || echo "ARTEX_RUNNER_IMAGE=$RUNNER_IMG" >> "$ARTEX_DIR/.env"
+
+  if ! docker image inspect "$RUNNER_IMG" >/dev/null 2>&1; then
+    RSRC="$(mktemp -d /tmp/artex-runner-src.XXXXXX)"
+    if git clone -q --depth 1 --branch "v${TAG}" https://github.com/BaaRai/ARTEX.git "$RSRC" 2>/dev/null; then
+      python3 - "$RSRC" <<'PY_SRC' || warn "runner source patch မ ရ"
 import os, sys
 root = sys.argv[1]
-
-def patch(rel, fn):
-    p = os.path.join(root, rel)
-    try:
-        s = open(p).read()
-    except OSError:
-        return False
-    n = fn(s)
-    if n != s:
-        open(p, "w").write(n)
-        return True
-    return False
-
-def docker_go(s):
-    if "workerCPUNanos" in s:
-        return s
-    s = s.replace('\t"path/filepath"\n', '\t"path/filepath"\n\t"runtime"\n', 1)
-    helper = '''
+helper = """
 // workerCPUNanos returns the CPU quota for a new sandbox container: 2 CPUs by
 // default, clamped to the CPUs this host actually has (Docker rejects a
 // --cpus value above the host count) and overridable via ARTEX_WORKER_CPUS.
@@ -129,51 +142,34 @@ func workerCPUNanos() int64 {
 	}
 	return int64(cpus * 1e9)
 }
-
-func (b *DockerBackend) workerMemoryBytes() int64 {'''
-    if "func (b *DockerBackend) workerMemoryBytes() int64 {" not in s:
-        return s
-    s = s.replace("func (b *DockerBackend) workerMemoryBytes() int64 {", helper, 1)
-    return s.replace('"NanoCpus":       int64(2_000_000_000),', '"NanoCpus":       workerCPUNanos(),')
-
-def mcp_go(s):
+"""
+for rel in ("sandbox/docker.go", "sandbox/docker_mcp.go"):
+    p = os.path.join(root, rel)
+    if not os.path.exists(p):
+        continue
+    s = open(p).read()
     if "workerCPUNanos" in s:
-        return s
-    return s.replace('"NanoCpus": int64(2_000_000_000)', '"NanoCpus": workerCPUNanos()')
-
-def compose(s):
-    old = "    image: ghcr.io/baarai/artex-runner:${ARTEX_IMAGE_TAG:-0.7.1}"
-    new = "    image: ${ARTEX_RUNNER_IMAGE:-ghcr.io/baarai/artex-runner:${ARTEX_IMAGE_TAG:-0.7.1}}"
-    if old in s and "ARTEX_RUNNER_IMAGE" not in s:
-        s = s.replace(old, new, 1)
-    anchor = "      ARTEX_WORKER_MEMORY_MIB: ${ARTEX_WORKER_MEMORY_MIB:-}\n"
-    if "ARTEX_WORKER_CPUS" not in s and anchor in s:
-        s = s.replace(anchor, anchor + "      ARTEX_WORKER_CPUS: ${ARTEX_WORKER_CPUS:-}\n", 1)
-    return s
-
-changed = any([patch("sandbox/docker.go", docker_go),
-               patch("sandbox/docker_mcp.go", mcp_go),
-               patch("docker-compose.ghcr.yml", compose)])
-print("patched" if changed else "already patched")
-PY
-  if grep -q 'workerCPUNanos' "$ARTEX_DIR/sandbox/docker.go" 2>/dev/null; then
-    TAG="$(grep -E '^ARTEX_IMAGE_TAG=' "$ARTEX_DIR/.env" 2>/dev/null | cut -d= -f2 | tr -d '[:space:]')"
-    TAG="${TAG:-0.7.1}"
-    RUNNER_IMG="artex-runner:${TAG}-local"
-    if ! grep -q '^ARTEX_RUNNER_IMAGE=' "$ARTEX_DIR/.env" 2>/dev/null; then
-      echo "ARTEX_RUNNER_IMAGE=$RUNNER_IMG" >> "$ARTEX_DIR/.env"
-    fi
-    if ! docker image inspect "$RUNNER_IMG" >/dev/null 2>&1; then
-      (cd "$ARTEX_DIR" && docker build -f Dockerfile.runner -t "$RUNNER_IMG" \
+        continue
+    if rel.endswith("docker.go"):
+        if '"runtime"' not in s:
+            s = s.replace('\t"path/filepath"\n', '\t"path/filepath"\n\t"runtime"\n', 1)
+        s = s.replace('"NanoCpus":       int64(2_000_000_000),', '"NanoCpus":       workerCPUNanos(),')
+        s += helper
+    else:
+        s = s.replace('"NanoCpus": int64(2_000_000_000)', '"NanoCpus": workerCPUNanos()')
+    open(p, "w").write(s)
+PY_SRC
+      (cd "$RSRC" && docker build -f Dockerfile.runner -t "$RUNNER_IMG" \
           --build-arg ARTEX_VERSION="${TAG}-local" . >/dev/null) || warn "runner build မ ရ"
-    fi
-    if docker image inspect "$RUNNER_IMG" >/dev/null 2>&1; then
-      ok "runner image — $RUNNER_IMG (worker CPU ≤ ${HOST_CPUS})"
     else
-      warn "runner image မ ရ — task run တဲ့အခါ CPU error ထွက်နိုင်တယ်"
+      warn "ARTEX v${TAG} source clone မ ရ — runner image မ build နိုင်"
     fi
+    rm -rf "$RSRC"
+  fi
+  if docker image inspect "$RUNNER_IMG" >/dev/null 2>&1; then
+    ok "runner image — $RUNNER_IMG (worker CPU ≤ ${HOST_CPUS})"
   else
-    warn "runner patch မ သက်ရောက် — task run တဲ့အခါ CPU error ထွက်နိုင်တယ်"
+    warn "runner image မ ရ — task run တဲ့အခါ CPU error ထွက်နိုင်တယ်"
   fi
 fi
 
