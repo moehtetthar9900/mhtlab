@@ -16,6 +16,7 @@ Only use it on systems you have permission to test.
 """
 
 import base64
+import json
 import os
 import random
 import re
@@ -27,20 +28,176 @@ from collections import Counter, OrderedDict, deque
 from urllib.parse import urlparse, urlencode
 
 import requests
-from flask import Flask, jsonify, request, Response
+from flask import Flask, jsonify, request, Response, g
 
 app = Flask(__name__)
 
 # optional shared secret — set LAB_TOKEN in the environment to require it
 LAB_TOKEN = os.environ.get("LAB_TOKEN", "").strip()
 
+# ---------------------------------------------------------------- auth: Firebase (Google) + member approval
+# FIREBASE_CONFIG = the web-app config JSON from the Firebase console (public, safe to embed):
+#   {"apiKey":"...","authDomain":"<proj>.firebaseapp.com","projectId":"...","appId":"..."}
+# With it set, every /api/ call needs a Google ID token (Authorization: Bearer) from an
+# approved member. Without it the old LAB_TOKEN-only behaviour is unchanged.
+FIREBASE_CONFIG_RAW = os.environ.get("FIREBASE_CONFIG", "").strip()
+ADMIN_EMAILS = [e.strip().lower() for e in os.environ.get(
+    "ADMIN_EMAILS",
+    "moehtetthar30@gmail.com,moehtetthar.tky@gmail.com,moehtetshineoo179@gmail.com",
+).split(",") if e.strip()]
+MEMBERS_FILE = os.environ.get(
+    "MEMBERS_FILE",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "members.json"),
+)
+
+
+def _load_firebase_cfg():
+    raw = FIREBASE_CONFIG_RAW
+    if not raw:
+        return None
+    try:
+        cfg = json.loads(raw)
+    except Exception:
+        return None
+    if isinstance(cfg, dict) and cfg.get("apiKey") and cfg.get("projectId"):
+        return cfg
+    return None
+
+
+FIREBASE_CFG = _load_firebase_cfg()
+FIREBASE_ENABLED = bool(FIREBASE_CFG)
+
+_members_lock = threading.Lock()
+_fb_tok_cache = {}  # idToken -> (expiry, info)
+
+
+def _members_save(data):
+    try:
+        tmp = MEMBERS_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+        os.replace(tmp, MEMBERS_FILE)
+        try:
+            os.chmod(MEMBERS_FILE, 0o600)
+        except Exception:
+            pass
+    except Exception:
+        pass
+
+
+def _members_load():
+    """Load members.json; bootstrap the admin e-mails as approved admins."""
+    data = {"members": {}}
+    try:
+        with open(MEMBERS_FILE, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        if isinstance(raw, dict) and isinstance(raw.get("members"), dict):
+            data = raw
+    except Exception:
+        pass
+    changed = False
+    now = time.time()
+    for em in ADMIN_EMAILS:
+        m = data["members"].get(em)
+        if not m:
+            data["members"][em] = {"email": em, "name": "", "status": "approved", "role": "admin",
+                                   "added_at": now, "added_by": "bootstrap", "last_login": 0}
+            changed = True
+        elif m.get("status") != "approved" or m.get("role") != "admin":
+            m["status"] = "approved"
+            m["role"] = "admin"
+            changed = True
+    if changed:
+        _members_save(data)
+    return data
+
+
+def _member_touch(info):
+    """Create/refresh the member record of a verified Google user."""
+    email = info["email"]
+    with _members_lock:
+        data = _members_load()
+        m = data["members"].get(email)
+        now = time.time()
+        if not m:
+            m = {"email": email, "name": info.get("name", ""),
+                 "status": "approved" if email in ADMIN_EMAILS else "pending",
+                 "role": "admin" if email in ADMIN_EMAILS else "member",
+                 "added_at": now, "added_by": "google-signin", "last_login": 0}
+            data["members"][email] = m
+        m["name"] = info.get("name") or m.get("name", "")
+        m["picture"] = info.get("picture", "") or m.get("picture", "")
+        m["uid"] = info.get("uid", "") or m.get("uid", "")
+        m["last_login"] = now
+        _members_save(data)
+        return dict(m)
+
+
+def _verify_firebase_token(id_token):
+    """Verify a Firebase ID token via Google Identity Toolkit. Returns user info or None."""
+    if not id_token or not FIREBASE_CFG:
+        return None
+    now = time.time()
+    hit = _fb_tok_cache.get(id_token)
+    if hit and hit[0] > now:
+        return hit[1]
+    try:
+        r = requests.post(
+            "https://identitytoolkit.googleapis.com/v1/accounts:lookup",
+            params={"key": FIREBASE_CFG["apiKey"]},
+            json={"idToken": id_token}, timeout=8,
+        )
+        if r.status_code != 200:
+            return None
+        users = (r.json() or {}).get("users") or []
+        if not users:
+            return None
+        u = users[0]
+        email = (u.get("email") or "").strip().lower()
+        if not email or not u.get("emailVerified", False):
+            return None
+        info = {"email": email, "name": u.get("displayName") or "",
+                "picture": u.get("photoUrl") or "", "uid": u.get("localId") or ""}
+    except Exception:
+        return None
+    if len(_fb_tok_cache) > 200:
+        _fb_tok_cache.clear()
+    _fb_tok_cache[id_token] = (now + 240, info)
+    return info
+
 
 @app.before_request
 def _token_gate():
-    if not LAB_TOKEN or not request.path.startswith("/api/"):
+    if not request.path.startswith("/api/"):
         return None
-    if request.headers.get("X-Lab-Token", "") != LAB_TOKEN:
+    if request.path == "/api/auth/config":
+        return None
+    if not LAB_TOKEN and not FIREBASE_ENABLED:
+        return None
+    # 1) service token — scripts, curl, automation (acts as admin)
+    if LAB_TOKEN and request.headers.get("X-Lab-Token", "") == LAB_TOKEN:
+        g.user = {"email": "service-token", "role": "admin", "status": "approved"}
+        return None
+    if not FIREBASE_ENABLED:
         return jsonify({"ok": False, "error": "unauthorized"}), 401
+    # 2) Firebase ID token from the browser
+    authz = request.headers.get("Authorization", "")
+    idt = authz[7:].strip() if authz[:7].lower() == "bearer " else ""
+    if not idt:
+        return jsonify({"ok": False, "error": "unauthorized", "auth": "login_required"}), 401
+    info = _verify_firebase_token(idt)
+    if not info:
+        return jsonify({"ok": False, "error": "unauthorized", "auth": "invalid_token"}), 401
+    mem = _member_touch(info)
+    g.user = mem
+    if request.path == "/api/auth/me":
+        return None
+    if mem.get("status") != "approved":
+        return jsonify({"ok": False,
+                        "error": "pending_approval" if mem.get("status") == "pending" else "access_denied",
+                        "status": mem.get("status"), "email": mem.get("email")}), 403
+    if request.path.startswith("/api/admin/") and mem.get("role") != "admin":
+        return jsonify({"ok": False, "error": "admin_only"}), 403
     return None
 
 # ---------------------------------------------------------------- favicon / logo
@@ -1057,6 +1214,41 @@ PAGE = r"""<!DOCTYPE html>
   .ax-act{margin-left:6px;padding:2px 7px;font-size:10px}
   .hint{font-size:11px;color:var(--dim);margin-top:10px;line-height:1.6}
   .hint:empty{display:none}
+  /* ---------- auth gate ---------- */
+  .auth-gate{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;background:rgba(3,8,7,.88);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);padding:20px}
+  .auth-gate[hidden]{display:none}
+  .auth-card{width:min(440px,94vw);border:1px solid var(--line);border-radius:16px;background:var(--panel);padding:28px 24px;text-align:center;box-shadow:0 24px 70px rgba(0,0,0,.55)}
+  .auth-card h1{font-size:20px;letter-spacing:.1em;color:var(--green);text-shadow:0 0 18px rgba(0,255,156,.4);margin:0 0 10px}
+  .auth-card p{font-size:12px;color:var(--dim);line-height:1.75;margin:0 0 18px}
+  .gbtn{display:inline-flex;align-items:center;gap:10px;background:#fff;color:#1f1f1f;border:0;border-radius:10px;padding:11px 20px;font-weight:600;font-size:14px;cursor:pointer;font-family:inherit}
+  .gbtn:hover{background:#eef1ef}
+  .gbtn svg{width:18px;height:18px}
+  .auth-user{font-size:12px;color:var(--green);margin-top:12px;word-break:break-all;min-height:1px}
+  .auth-actions{display:flex;gap:8px;justify-content:center;margin-top:14px;flex-wrap:wrap}
+  .user-chip{display:flex;align-items:center;gap:8px;text-transform:none;letter-spacing:0}
+  .user-chip img{width:22px;height:22px;border-radius:50%;display:none}
+  .user-chip img[src]{display:block}
+  /* ---------- members panel ---------- */
+  .mstat{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}
+  .mstat .box{border:1px solid var(--line);border-radius:12px;padding:12px 8px;text-align:center;background:var(--panel2)}
+  .mstat .box b{display:block;font-size:22px;color:#e9fff5}
+  .mstat .box span{font-size:11px;color:var(--dim)}
+  .madd{display:flex;gap:8px;margin:0 0 14px;align-items:stretch}
+  .madd input{flex:1 1 auto;min-width:0}
+  .madd .btn-run{flex:0 0 auto;width:auto;min-width:110px;padding:0 22px;margin:0}
+  .mrow{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px;background:var(--panel2);display:flex;flex-direction:column;gap:10px}
+  .mrow .top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+  .mrow .nm{font-weight:600;font-size:14px;color:#e9fff5}
+  .mrow .em{font-size:12px;color:var(--dim);word-break:break-all;margin-top:2px}
+  .mrow .badge{font-size:11px;color:var(--blue);margin-left:8px;font-weight:400}
+  .mrow .acts{display:flex;gap:8px;flex-wrap:wrap}
+  .mrow .acts .btn-sm{text-transform:none;letter-spacing:.01em}
+  .mrow .acts .approve{color:var(--green);border-color:rgba(0,255,156,.4)}
+  .mrow .acts .reject{color:var(--red);border-color:rgba(255,51,85,.4)}
+  .mst{font-size:11px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
+  .mst.approved{color:var(--green);border-color:rgba(0,255,156,.35);background:rgba(0,255,156,.07)}
+  .mst.pending{color:var(--amber);border-color:rgba(255,193,77,.35);background:rgba(255,193,77,.07)}
+  .mst.rejected{color:var(--red);border-color:rgba(255,51,85,.35);background:rgba(255,51,85,.07)}
   .hint::before{content:"> ";color:var(--green2)}
 
   /* ---------- stats ---------- */
@@ -1101,6 +1293,22 @@ PAGE = r"""<!DOCTYPE html>
 </style>
 </head>
 <body>
+
+<div class="auth-gate" id="authGate" hidden>
+  <div class="auth-card">
+    <h1>MHT<span style="color:#fff">_</span>LAB</h1>
+    <p id="authMsg">ဆက်သုံးရန် Google (Gmail) account နဲ့ sign in လုပ်ပါ။</p>
+    <button class="gbtn" id="googleBtn">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+      Sign in with Google
+    </button>
+    <div class="auth-user" id="authWho"></div>
+    <div class="auth-actions">
+      <button class="btn-sm" id="authRefresh" style="display:none;text-transform:uppercase">refresh</button>
+      <button class="btn-sm" id="authOut" style="display:none;text-transform:uppercase">sign out</button>
+    </div>
+  </div>
+</div>
 <canvas id="rain"></canvas>
 <div class="grid"></div>
 <div class="scan"></div>
@@ -1117,6 +1325,7 @@ PAGE = r"""<!DOCTYPE html>
     <div class="hdr-right">
       <div class="pill" id="axPill" title="ARTEX engine"><span class="live" id="axDot"></span><span id="axTxt">artex ?</span></div>
       <div class="pill" id="stateTag"><span class="live" id="dot"></span><span id="stateTxt">idle</span></div>
+      <div class="pill user-chip" id="userChip" style="display:none"><img id="userPic" alt=""><span id="userMail"></span><button class="btn-sm" id="signOut" style="text-transform:uppercase;padding:3px 8px">sign out</button></div>
       <input id="token" placeholder="access token" autocomplete="off" spellcheck="false">
     </div>
   </header>
@@ -1131,6 +1340,7 @@ PAGE = r"""<!DOCTYPE html>
     <div class="tab on" data-tab="ddos">[ ddos ]</div>
     <div class="tab" data-tab="brute">[ brute ]</div>
     <div class="tab" data-tab="artex">[ artex ]</div>
+    <div class="tab" data-tab="members" id="tabMembers" style="display:none">[ members ]</div>
   </div>
 
   <div class="grid2" id="mainGrid">
@@ -1322,6 +1532,24 @@ PAGE = r"""<!DOCTYPE html>
     </div>
   </div>
 
+  <!-- ---------- members (admin only) ---------- -->
+  <div id="membersWrap" style="display:none">
+    <div class="card" style="max-width:760px;margin:0 auto">
+      <h2>Member စီမံခန့်ခွဲမှု</h2>
+      <div class="hint">Gmail နဲ့ ဝင်ထားတဲ့ member တွေကို ခွင့်ပြု / ပယ် လုပ်နိုင်ပါတယ်။</div>
+      <div class="mstat">
+        <div class="box"><b id="mCountPending">0</b><span>စောင့်ဆိုင်းဆဲ</span></div>
+        <div class="box"><b id="mCountApproved">0</b><span>ခွင့်ပြုပြီး</span></div>
+        <div class="box"><b id="mCountRejected">0</b><span>ပယ်ထား</span></div>
+      </div>
+      <div class="madd">
+        <input id="mAddEmail" placeholder="Gmail လိပ်စာ ရိုက်ထည့်ပါ" autocomplete="off" spellcheck="false">
+        <button class="btn-run" id="mAddBtn" style="margin:0;min-width:100px">ထည့်မည်</button>
+      </div>
+      <div id="mList"><div class="hint">loading…</div></div>
+    </div>
+  </div>
+
   <footer>
     <span>mht_lab · v2 · artex bridge</span>
     <span>127.0.0.1:8080</span>
@@ -1371,16 +1599,34 @@ PAGE = r"""<!DOCTYPE html>
 const $ = id => document.getElementById(id);
 let tab = 'ddos';
 
+let fbAuth = null, fbUser = null, fbCfg = null, fbEnabled = false, mData = null;
+
 $('token').value = localStorage.getItem('lab_token') || '';
 $('token').onchange = () => localStorage.setItem('lab_token', $('token').value.trim());
 
-function apiFetch(path, opts){
+function loadScript(src){
+  return new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = src; s.async = true;
+    s.onload = res; s.onerror = () => rej(new Error('load failed: ' + src));
+    document.head.appendChild(s);
+  });
+}
+
+async function apiFetch(path, opts){
   opts = opts || {};
+  const h = Object.assign({}, opts.headers || {});
   const t = localStorage.getItem('lab_token');
-  if(t){
-    opts.headers = Object.assign({}, opts.headers, {'X-Lab-Token': t});
+  if(t) h['X-Lab-Token'] = t;
+  if(fbUser){
+    try{ h['Authorization'] = 'Bearer ' + await fbUser.getIdToken(); }catch(e){}
   }
-  return fetch(path, opts);
+  opts.headers = h;
+  const r = await fetch(path, opts);
+  if(r.status === 401 && fbEnabled && !path.startsWith('/api/auth/')){
+    location.reload();
+  }
+  return r;
 }
 
 document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
@@ -1390,10 +1636,13 @@ document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
   $('panel-ddos').style.display = tab === 'ddos' ? '' : 'none';
   $('panel-brute').style.display = tab === 'brute' ? '' : 'none';
   $('panel-presets').style.display = tab === 'ddos' ? '' : 'none';
-  $('mainGrid').style.display = tab === 'artex' ? 'none' : '';
+  const inPanel = (tab === 'artex' || tab === 'members');
+  $('mainGrid').style.display = inPanel ? 'none' : '';
   $('artexWrap').style.display = tab === 'artex' ? '' : 'none';
+  $('membersWrap').style.display = tab === 'members' ? '' : 'none';
   try{ history.replaceState(null, '', '#' + tab); }catch(e){}
   if(tab === 'artex'){ axSyncInputs(); axPoll(); }
+  if(tab === 'members'){ mLoad(); }
 });
 
 async function post(path, data){
@@ -1695,16 +1944,139 @@ $('axLaunch').onclick = async () => {
   }finally{ $('axLaunch').disabled = false; }
 };
 
-setInterval(() => { if(tab === 'artex') axPoll(); else axStatusLight(); }, 4000);
-axStatusLight();
-axSyncInputs();
+/* ---------------- auth: Google sign-in (Firebase) + admin approval ---------------- */
+function showGate(mode, email){
+  $('authGate').hidden = false;
+  $('googleBtn').style.display = mode === 'login' ? '' : 'none';
+  $('authRefresh').style.display = mode === 'login' ? 'none' : '';
+  $('authOut').style.display = mode === 'login' ? 'none' : '';
+  $('authWho').textContent = email || '';
+  const msg = $('authMsg');
+  if(mode === 'login') msg.textContent = 'ဆက်သုံးရန် Google (Gmail) account နဲ့ sign in လုပ်ပါ။';
+  else if(mode === 'pending') msg.textContent = 'ခွင့်ပြုချက် စောင့်နေသည် — admin အတည်ပြုပေးမှ သုံးလို့ရမယ်။ အတည်ပြုပြီးရင် refresh နှိပ်ပါ။';
+  else msg.textContent = 'ဒီ account ကို ခွင့်ပြုထားခြင်း မရှိပါ။ admin ကို ဆက်သွယ်ပါ။';
+}
 
-/* deep link: #ddos / #brute / #artex */
-(function(){
+$('googleBtn').onclick = async () => {
+  if(!fbAuth){ location.reload(); return; }
+  try{
+    const prov = new firebase.auth.GoogleAuthProvider();
+    prov.setCustomParameters({prompt: 'select_account'});
+    await fbAuth.signInWithPopup(prov);
+  }catch(e){
+    try{ await fbAuth.signInWithRedirect(new firebase.auth.GoogleAuthProvider()); }
+    catch(e2){ alert('Google sign-in failed: ' + (e2.message || e)); }
+  }
+};
+$('authRefresh').onclick = () => location.reload();
+$('authOut').onclick = async () => { try{ await fbAuth.signOut(); }catch(e){} location.reload(); };
+$('signOut').onclick = async () => { try{ await fbAuth.signOut(); }catch(e){} localStorage.removeItem('lab_token'); location.reload(); };
+
+function startApp(){
+  if(window.__started) return;
+  window.__started = true;
+  setInterval(() => { if(tab === 'artex') axPoll(); else axStatusLight(); }, 4000);
+  axStatusLight();
+  axSyncInputs();
+  /* deep link: #ddos / #brute / #artex / #members */
   const h = (location.hash || '').replace('#', '');
   const el = h && document.querySelector('.tab[data-tab="' + h + '"]');
-  if(el) el.click();
-})();
+  if(el && el.style.display !== 'none') el.click();
+}
+
+async function authBoot(){
+  let cfg = {enabled: false};
+  try{ cfg = await (await fetch('/api/auth/config')).json(); }catch(e){}
+  if(!cfg.enabled){ startApp(); return; }      // Firebase not configured → legacy access-token mode
+  fbEnabled = true; fbCfg = cfg.firebase;
+  try{
+    await loadScript('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js');
+    await loadScript('https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js');
+    firebase.initializeApp(fbCfg);
+    fbAuth = firebase.auth();
+    let authResolved = false;
+    setTimeout(() => { if(!authResolved){ showGate('login'); } }, 8000);
+    fbAuth.onAuthStateChanged(async user => {
+      authResolved = true;
+      fbUser = user || null;
+      if(!user){ showGate('login'); return; }
+      let j = {};
+      try{ const r = await apiFetch('/api/auth/me'); j = await r.json(); }catch(e){}
+      const u = j.user || {};
+      const st = u.status || 'pending';
+      if(st === 'approved'){
+        $('authGate').hidden = true;
+        $('token').style.display = 'none';
+        $('userChip').style.display = '';
+        $('userMail').textContent = u.email || user.email || '';
+        if(u.picture) $('userPic').src = u.picture;
+        if(u.role === 'admin') $('tabMembers').style.display = '';
+        startApp();
+        if(location.hash === '#members' && u.role === 'admin') $('tabMembers').click();
+      } else {
+        showGate(st === 'rejected' ? 'rejected' : 'pending', u.email || user.email || '');
+      }
+    });
+  }catch(e){
+    startApp();   // SDK blocked → fall back to the access-token field
+  }
+}
+
+/* ---------------- members (admin only) ---------------- */
+async function mLoad(){
+  try{
+    const r = await apiFetch('/api/admin/members');
+    const d = await r.json();
+    if(!d.ok){ $('mList').innerHTML = '<div class="hint">! ' + esc(d.error || 'error') + '</div>'; return; }
+    mData = d; mRender();
+  }catch(e){
+    $('mList').innerHTML = '<div class="hint">! members load failed</div>';
+  }
+}
+
+function mRender(){
+  const c = mData.counts || {};
+  $('mCountPending').textContent = c.pending || 0;
+  $('mCountApproved').textContent = c.approved || 0;
+  $('mCountRejected').textContent = c.rejected || 0;
+  const admins = mData.admins || [];
+  const list = mData.members || [];
+  const label = {approved: 'ခွင့်ပြုပြီး', pending: 'စောင့်ဆိုင်းဆဲ', rejected: 'ပယ်ထား'};
+  $('mList').innerHTML = list.length ? list.map(m => {
+    const st = m.status || 'pending';
+    const isAdmin = m.role === 'admin' || admins.indexOf(m.email) >= 0;
+    const nm = esc(m.name || m.email);
+    return '<div class="mrow">' +
+      '<div class="top"><div>' +
+        '<div class="nm">' + nm + (isAdmin ? '<span class="badge">✓ Admin</span>' : '') + '</div>' +
+        (m.name ? '<div class="em">' + esc(m.email) + '</div>' : '') +
+      '</div><span class="mst ' + st + '">' + (label[st] || st) + '</span></div>' +
+      '<div class="acts">' +
+        '<button class="btn-sm approve" data-mact="approve" data-mem="' + esc(m.email) + '">ခွင့်ပြုမည်</button>' +
+        (isAdmin ? '' : '<button class="btn-sm reject" data-mact="reject" data-mem="' + esc(m.email) + '">ပယ်မည်</button>') +
+      '</div>' +
+    '</div>';
+  }).join('') : '<div class="hint">member မရှိသေးပါ</div>';
+}
+
+$('mAddBtn').onclick = async () => {
+  const email = $('mAddEmail').value.trim();
+  if(!email) return;
+  const d = await post('/api/admin/members', {email: email});
+  if(!d.ok){ alert(d.error || 'failed'); return; }
+  $('mAddEmail').value = '';
+  mLoad();
+};
+$('mList').onclick = async (ev) => {
+  const b = ev.target.closest('[data-mact]');
+  if(!b) return;
+  b.disabled = true;
+  const d = await post('/api/admin/members/' + encodeURIComponent(b.dataset.mem) + '/' + b.dataset.mact, {});
+  if(!d.ok) alert(d.error || 'failed');
+  mLoad();
+};
+
+authBoot();
 </script>
 </body>
 </html>"""
@@ -2221,6 +2593,97 @@ def api_wordlist():
         return jsonify({"ok": False, "error": "not found"}), 404
     lines = [l.strip() for l in blob.splitlines() if l.strip()]
     return jsonify({"ok": True, "lines": lines})
+
+
+# ---------------------------------------------------------------- auth routes
+@app.route("/api/auth/config")
+def api_auth_config():
+    return jsonify({"ok": True, "enabled": FIREBASE_ENABLED, "firebase": FIREBASE_CFG,
+                    "admins": ADMIN_EMAILS})
+
+
+@app.route("/api/auth/me")
+def api_auth_me():
+    return jsonify({"ok": True, "user": dict(getattr(g, "user", {}) or {}), "firebase": FIREBASE_ENABLED})
+
+
+def _admin_guard():
+    u = getattr(g, "user", {}) or {}
+    if u.get("role") != "admin":
+        return jsonify({"ok": False, "error": "admin_only"}), 403
+    return None
+
+
+def _norm_email(v):
+    v = (v or "").strip().lower()
+    return v if re.match(r"^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$", v) else ""
+
+
+@app.route("/api/admin/members", methods=["GET"])
+def api_admin_members():
+    bad = _admin_guard()
+    if bad:
+        return bad
+    with _members_lock:
+        data = _members_load()
+        members = sorted(data["members"].values(),
+                         key=lambda m: (m.get("status") != "pending", -float(m.get("added_at") or 0)))
+    counts = {"pending": 0, "approved": 0, "rejected": 0}
+    for m in members:
+        st = m.get("status") or "pending"
+        counts[st] = counts.get(st, 0) + 1
+    return jsonify({"ok": True, "members": members, "counts": counts, "admins": ADMIN_EMAILS})
+
+
+@app.route("/api/admin/members", methods=["POST"])
+def api_admin_member_add():
+    bad = _admin_guard()
+    if bad:
+        return bad
+    body = request.get_json(silent=True) or {}
+    email = _norm_email(body.get("email"))
+    if not email:
+        return jsonify({"ok": False, "error": "invalid gmail address"}), 400
+    role = "admin" if (body.get("role") == "admin" or email in ADMIN_EMAILS) else "member"
+    with _members_lock:
+        data = _members_load()
+        m = data["members"].get(email) or {"email": email, "name": "", "added_at": time.time(), "last_login": 0}
+        m["status"] = "approved"
+        m["role"] = role
+        if body.get("name"):
+            m["name"] = str(body["name"]).strip()[:80]
+        m["added_by"] = (getattr(g, "user", {}) or {}).get("email", "admin")
+        data["members"][email] = m
+        _members_save(data)
+    return jsonify({"ok": True, "member": m})
+
+
+@app.route("/api/admin/members/<email>/<action>", methods=["POST"])
+def api_admin_member_action(email, action):
+    bad = _admin_guard()
+    if bad:
+        return bad
+    email = _norm_email(email)
+    if not email:
+        return jsonify({"ok": False, "error": "invalid email"}), 400
+    with _members_lock:
+        data = _members_load()
+        m = data["members"].get(email)
+        if not m:
+            return jsonify({"ok": False, "error": "not found"}), 404
+        if action in ("approve", "reject"):
+            if email in ADMIN_EMAILS and action == "reject":
+                return jsonify({"ok": False, "error": "admin cannot be rejected"}), 400
+            m["status"] = "approved" if action == "approve" else "rejected"
+            _members_save(data)
+            return jsonify({"ok": True, "member": m})
+        if action == "remove":
+            if email in ADMIN_EMAILS:
+                return jsonify({"ok": False, "error": "admin cannot be removed"}), 400
+            data["members"].pop(email, None)
+            _members_save(data)
+            return jsonify({"ok": True, "removed": email})
+    return jsonify({"ok": False, "error": "unknown action"}), 400
 
 
 if __name__ == "__main__":

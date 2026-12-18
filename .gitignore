@@ -1,4 +1,6 @@
 # --- secrets: never commit -----------------------------------------------
+members.json
+members.json.tmp
 .lab_token
 *.token
 .env

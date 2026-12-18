@@ -307,3 +307,21 @@ LAB_TOKEN=$(openssl rand -hex 16) python3 MHTLab.py
 ## License
 
 Private / unpublished. Not for redistribution.
+
+---
+
+## Google sign-in + member approval (Firebase)
+
+Optional. When `FIREBASE_CONFIG` is set, the dashboard asks visitors to sign in with
+Google (Firebase Auth) instead of typing the access token. Only **approved** members
+can use the lab; anyone else lands on a "waiting for approval" screen until an admin
+approves them in the `[ members ]` tab.
+
+| env | what |
+|---|---|
+| `FIREBASE_CONFIG` | the web-app config JSON from Firebase console (public) |
+| `ADMIN_EMAILS` | comma list — always approved admins (default: moehtetthar30@gmail.com, moehtetthar.tky@gmail.com, moehtetshineoo179@gmail.com) |
+| `MEMBERS_FILE` | where approved/pending members are stored (default: `members.json` next to the app) |
+
+`LAB_TOKEN` keeps working as a service token (`X-Lab-Token` header) for scripts and curl.
+Without `FIREBASE_CONFIG` the old token-only behaviour is unchanged.
