@@ -1018,16 +1018,24 @@ def _brute_worker(runner, stats, stop, cfg):
 
         success = False
         why = ""
+        redirected = bool(getattr(r, "history", None))
+        low_body = (body or "").lower()[:20000]
+        has_err_word = any(w in low_body for w in FAIL_WORDS)
         if success_marker:
-            success = success_marker in body
-            why = 'marker "%s" ပါတယ် · HTTP %s' % (success_marker, code)
+            if success_marker in body:
+                success = True
+                why = 'marker "%s" ပါတယ် · HTTP %s' % (success_marker, code)
+            elif redirected and not _has_pw_input(body) and not has_err_word:
+                success = True
+                why = 'marker "%s" မပါဘူး ဒါပေမဲ့ login redirect ဖြစ်သွားတယ် · HTTP %s' % (success_marker, code)
+            else:
+                why = 'marker "%s" မပါဘူး · HTTP %s' % (success_marker, code)
         elif fail_marker:
             success = fail_marker not in body
             why = 'fail marker "%s" မပါဘူး · HTTP %s' % (fail_marker, code)
         else:
             still_form = _has_pw_input(body)              # quote မပါတာကိုပါ ဖမ်း
-            err = any(w in body.lower()[:20000] for w in FAIL_WORDS)
-            success = (not still_form) and (not err) and code in (200, 302)
+            success = (not still_form) and (not has_err_word) and code in (200, 302)
             why = 'login form မပါ / error စာသား မပါ · HTTP %s' % code
 
         if success:
@@ -1807,7 +1815,7 @@ $('runBrute').onclick = async () => {
   if(engine === 'artex'){
     const ax = await post('/api/artex/spray', cfg);
     if(!ax.ok){ return alert(ax.error || 'ARTEX error'); }
-    alert('ARTEX task #' + (ax.task && ax.task.id || '?') + ' ဖန်တီးပြီ — [ artex ] tab မှာ progress / findings ကြည့်ပါ');
+    alert('ARTEX task #' + (ax.task && ax.task.id || '?') + ' ဖန်တီးပြီ — [ artex ] tab မှာ progress / findings ကြည့်ပါ' + (ax.scope_warning ? ('\n\n⚠ ' + ax.scope_warning) : ''));
     showTab('artex');
     return;
   }
@@ -1936,7 +1944,7 @@ async function poll(){
           hits: s.found.map(f => ({user: f.user, pass: f.pass, note: f.note || ''}))
         }));
         if(!ax.ok){ alert(ax.error || 'ARTEX error'); return; }
-        alert('local hit ' + s.found.length + ' ခု — ARTEX task #' + (ax.task && ax.task.id || '?') + ' က verify လုပ်ပြီး finding မှတ်မယ် — [ artex ] tab');
+        alert('local hit ' + s.found.length + ' ခု — ARTEX task #' + (ax.task && ax.task.id || '?') + ' က verify လုပ်ပြီး finding မှတ်မယ် — [ artex ] tab' + (ax.scope_warning ? ('\n\n⚠ ' + ax.scope_warning) : ''));
         showTab('artex');
         return;
       }
@@ -3131,25 +3139,43 @@ def api_artex_task_create():
     # this ARTEX's agent adds the host as an unapproved agent scope and every
     # sandbox tool call fails with "egress denied: IP ... is not in task scope".
     tid = (data or {}).get("id") if isinstance(data, dict) else None
-    _artex_approve_scope(tid, parsed)
-    return jsonify({"ok": True, "task": data})
+    scope_ok, scope_err = _artex_approve_scope(tid, parsed)
+    out = {"ok": True, "task": data}
+    if not scope_ok:
+        out["scope_warning"] = "ARTEX scope approve failed: %s" % (scope_err or "unknown")
+    return jsonify(out)
 
 
 def _artex_approve_scope(tid, parsed):
+    """Register the MHT Lab target host as operator-approved scope so the ARTEX
+    sandbox egress proxy allows the worker to reach it. ARTEX only accepts the
+    kinds company/root_domain/subdomain/ip/cidr/icp/keyword/app — a hostname
+    must go in as root_domain (or subdomain), never "domain"."""
     scope_host = (parsed.hostname or "").strip()
     if not (tid and scope_host):
-        return
+        return True, ""
     try:
         ipaddress.ip_address(scope_host)
-        scope_kind = "ip"
+        kind, value = "ip", scope_host
     except ValueError:
-        scope_kind = "domain"
+        kind, value = "root_domain", scope_host
+    last_err = ""
+    for k, v in ((kind, value), ("subdomain", scope_host)):
+        try:
+            st, data = ARTEX.call("POST", "/api/tasks/%s/scope" % requests.utils.quote(str(tid), safe=""),
+                                  {"kind": k, "value": v,
+                                   "reason": "MHT Lab target URL approved by operator"}, timeout=10)
+        except Exception as e:
+            last_err = str(e)
+            continue
+        if st == 200:
+            return True, ""
+        last_err = ((data or {}).get("error") if isinstance(data, dict) else "") or ("HTTP %s" % st)
     try:
-        ARTEX.call("POST", "/api/tasks/%s/scope" % requests.utils.quote(str(tid), safe=""),
-                   {"kind": scope_kind, "value": scope_host,
-                    "reason": "MHT Lab target URL approved by operator"}, timeout=10)
+        print("[mhtlab] artix scope approve failed task=%s host=%s: %s" % (tid, scope_host, last_err), flush=True)
     except Exception:
         pass
+    return False, last_err
 
 
 @app.route("/api/artex/spray", methods=["POST"])
@@ -3215,8 +3241,11 @@ def api_artex_spray():
         msg = (data or {}).get("error") if isinstance(data, dict) else None
         return jsonify({"ok": False, "error": msg or ("ARTEX HTTP %s" % st)}), 502
     tid = (data or {}).get("id") if isinstance(data, dict) else None
-    _artex_approve_scope(tid, parsed)
-    return jsonify({"ok": True, "task": data})
+    scope_ok, scope_err = _artex_approve_scope(tid, parsed)
+    out = {"ok": True, "task": data}
+    if not scope_ok:
+        out["scope_warning"] = "ARTEX scope approve failed: %s" % (scope_err or "unknown")
+    return jsonify(out)
 
 
 @app.route("/api/artex/verify", methods=["POST"])
@@ -3282,8 +3311,11 @@ def api_artex_verify():
         msg = (data or {}).get("error") if isinstance(data, dict) else None
         return jsonify({"ok": False, "error": msg or ("ARTEX HTTP %s" % st)}), 502
     tid = (data or {}).get("id") if isinstance(data, dict) else None
-    _artex_approve_scope(tid, parsed)
-    return jsonify({"ok": True, "task": data})
+    scope_ok, scope_err = _artex_approve_scope(tid, parsed)
+    out = {"ok": True, "task": data}
+    if not scope_ok:
+        out["scope_warning"] = "ARTEX scope approve failed: %s" % (scope_err or "unknown")
+    return jsonify(out)
 
 
 @app.route("/api/artex/tasks/<tid>")
