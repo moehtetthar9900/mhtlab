@@ -1229,6 +1229,7 @@ PAGE = r"""<!DOCTYPE html>
   .acct-btn{display:flex;align-items:center;gap:8px;cursor:pointer;font-family:inherit;background:transparent;color:inherit;text-transform:none;letter-spacing:0}
   .acct-btn img{width:22px;height:22px;border-radius:50%;display:none}
   .acct-btn img[src]{display:block}
+  .acct-btn img[src] ~ #userIco{display:none}
   .acct-btn .caret{font-size:10px;opacity:.7}
   .acct-menu{position:absolute;right:0;top:calc(100% + 6px);min-width:210px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px;z-index:50;box-shadow:0 16px 40px rgba(0,0,0,.5);display:flex;flex-direction:column;gap:4px}
   .acct-menu[hidden]{display:none}
@@ -1333,7 +1334,7 @@ PAGE = r"""<!DOCTYPE html>
       <div class="pill" id="axPill" title="ARTEX engine"><span class="live" id="axDot"></span><span id="axTxt">artex ?</span></div>
       <div class="pill" id="stateTag"><span class="live" id="dot"></span><span id="stateTxt">idle</span></div>
       <div class="acct" id="userChip" style="display:none">
-        <button class="pill acct-btn" id="acctBtn" type="button"><img id="userPic" alt=""><span id="userMail"></span><span class="caret">▾</span></button>
+        <button class="pill acct-btn" id="acctBtn" type="button" title="account"><img id="userPic" alt=""><svg id="userIco" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg><span>account</span><span class="caret">▾</span></button>
         <div class="acct-menu" id="acctMenu" hidden>
           <button type="button" id="acctMember" style="display:none">member စီမံခန့်ခွဲမှု</button>
           <button type="button" id="acctSignOut">sign out</button>
@@ -2024,7 +2025,6 @@ async function authBoot(){
         $('authGate').hidden = true;
         $('token').style.display = 'none';
         $('userChip').style.display = '';
-        $('userMail').textContent = u.email || user.email || '';
         if(u.picture) $('userPic').src = u.picture;
         if(u.role === 'admin') $('acctMember').style.display = '';
         startApp();
