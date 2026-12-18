@@ -1056,6 +1056,7 @@ PAGE = r"""<!DOCTYPE html>
   .ax-finding .ax-sum{color:var(--dim);font-size:11px}
   .ax-act{margin-left:6px;padding:2px 7px;font-size:10px}
   .hint{font-size:11px;color:var(--dim);margin-top:10px;line-height:1.6}
+  .hint:empty{display:none}
   .hint::before{content:"> ";color:var(--green2)}
 
   /* ---------- stats ---------- */
@@ -1289,7 +1290,7 @@ PAGE = r"""<!DOCTYPE html>
             <a class="btn-sm" id="axOpen" href="#" target="_blank" rel="noopener">open ARTEX console ↗</a>
             <button class="btn-sm" id="axRefresh" style="text-transform:uppercase">refresh</button>
           </div>
-          <div class="hint" id="axHint">ARTEX က autonomous pentest engine — planner နဲ့ workers တွေက target ကို စူးစမ်းပြီး evidence နဲ့တကွ finding တွေ ထုတ်ပေးတယ်။ MHT Lab ရဲ့ load / brute panel တွေ အတိုင်း ဆက်လုပ်တယ်။</div>
+          <div class="hint" id="axHint"></div>
         </div>
 
         <div class="card" style="margin-top:14px">
@@ -1304,7 +1305,6 @@ PAGE = r"""<!DOCTYPE html>
           <textarea id="axGoal" placeholder="blank = auto-compose an authorised assessment goal" spellcheck="false" style="min-height:74px"></textarea>
           <div class="chk"><input type="checkbox" id="axSeed"><label for="axSeed">seed first intent &nbsp;<span style="color:#2f463b">skip first planner wait</span></label></div>
           <button class="btn-run" id="axLaunch">launch autonomous pentest</button>
-          <div class="hint">Target URL က ddos panel နဲ့ share ဖြစ်တယ် — တစ်နေရာပြင်ရင် နှစ်နေရာလုံး လိုက်ပြောင်းတယ်။</div>
         </div>
       </div>
 
@@ -1601,9 +1601,7 @@ function axRender(d){
   if(d.tasks) chips += `<div class="code">tasks <b>${d.tasks.length}</b></div>`;
   if(d.findings) chips += `<div class="code">findings <b>${d.findings.length}</b></div>`;
   $('axStatus').innerHTML = chips;
-  $('axHint').textContent = s.error
-    ? ('! ' + s.error)
-    : 'ARTEX က autonomous pentest engine — planner နဲ့ workers တွေက target ကို စူးစမ်းပြီး evidence နဲ့တကွ finding တွေ ထုတ်ပေးတယ်။ MHT Lab ရဲ့ load / brute panel တွေ အတိုင်း ဆက်လုပ်တယ်။';
+  $('axHint').textContent = s.error ? ('! ' + s.error) : '';
 
   const ts = d.tasks || [];
   $('axTasks').innerHTML = ts.length ? ts.map(t => {
