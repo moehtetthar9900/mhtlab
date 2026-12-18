@@ -2518,7 +2518,8 @@ def api_artex_findings():
 
 @app.route("/")
 def index():
-    return Response(PAGE, mimetype="text/html")
+    return Response(PAGE, mimetype="text/html",
+                    headers={"Cache-Control": "no-store, max-age=0"})
 
 
 @app.route("/api/probe", methods=["POST"])
