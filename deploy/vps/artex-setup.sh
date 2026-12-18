@@ -81,6 +81,14 @@ if grep -qE '^ARTEX_RUNNER_TOKEN=$' "$ARTEX_DIR/.env" 2>/dev/null; then
   chmod 600 "$ARTEX_DIR/.env"
   ok "ARTEX_RUNNER_TOKEN ဆောက်ပြီ"
 fi
+# worker 0.7.1 ships without /app/skills, /opt/wordlists or ffuf, so the bundled
+# skills (api-recon …) ask the operator for wordlist files that do not exist in
+# the sandbox. The 0.7.2 worker image carries them and runs fine under the 0.7.1
+# engine, so default the worker image to 0.7.2 when nothing is set.
+if ! grep -q '^ARTEX_WORKER_IMAGE=' "$ARTEX_DIR/.env" 2>/dev/null; then
+  echo "ARTEX_WORKER_IMAGE=ghcr.io/baarai/artex-worker:0.7.2" >> "$ARTEX_DIR/.env"
+  ok "ARTEX_WORKER_IMAGE → worker 0.7.2 (skills + wordlists ပါ)"
+fi
 mkdir -p "$ARTEX_DIR/data" "$ARTEX_DIR/keys"
 
 # ---- low-CPU hosts: runner CPU patch --------------------------------------
