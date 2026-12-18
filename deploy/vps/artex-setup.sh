@@ -27,13 +27,26 @@ die()  { printf "  \033[1;31m✗\033[0m %s\n" "$*"; exit 1; }
 
 [[ $EUID -eq 0 ]] || die "sudo နဲ့ run ပါ:  sudo ./artex-setup.sh"
 
-step "1/6  docker စစ်နေတယ်"
+step "1/6  docker + memory စစ်နေတယ်"
 if ! command -v docker >/dev/null 2>&1; then
   warn "docker မ ရှိ — get.docker.com နဲ့ သွင်းနေတယ်"
   curl -fsSL https://get.docker.com | sh
 fi
 docker compose version >/dev/null 2>&1 || die "docker compose plugin မ ရှိ (docker-compose-plugin သွင်းပါ)"
 ok "docker $(docker --version | awk '{print $3}' | tr -d ,)"
+
+# 1 GB VPS: the Go + Next.js image build OOMs without swap
+MEM_MB=$(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || echo 0)
+SWAP_MB=$(awk '/SwapTotal/ {printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || echo 0)
+if [[ "$MEM_MB" -lt 2500 && "$SWAP_MB" -lt 1500 && ! -f /swapfile ]]; then
+  warn "RAM ${MEM_MB}MB / swap ${SWAP_MB}MB — 2 GB swap ဆောက်နေတယ်"
+  fallocate -l 2G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=2048 status=none
+  chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile
+  grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+  ok "swap 2 GB တက်ပြီ"
+else
+  ok "RAM ${MEM_MB}MB / swap ${SWAP_MB}MB"
+fi
 
 step "2/6  ARTEX source"
 if [[ -d "$ARTEX_DIR/.git" ]]; then
@@ -79,31 +92,66 @@ else
   warn "ready မ ဖြစ်သေး — log: docker compose -f $ARTEX_DIR/docker-compose.yml logs -n 60 artex"
 fi
 
-step "6/6  MHT Lab နဲ့ ချိတ်"
+step "6/6  admin password + MHT Lab ချိတ်ဆက်"
+ARTEX_BASE="http://127.0.0.1:$ARTEX_PORT"
+
+# ---- admin password (non-interactive first boot) -------------------------
+# auth/status -> {"initialized":bool}. false = no password yet, and the server
+# printed a one-time setup token to its console (docker logs).
+if curl -sf -m 5 "$ARTEX_BASE/api/auth/status" | grep -q '"initialized":true'; then
+  ok "admin password ရှိပြီးသား"
+else
+  SETUP_TOKEN="$(docker compose -f "$ARTEX_DIR/docker-compose.yml" logs artex 2>&1 \
+      | grep -i 'Setup token' | tail -1 | sed 's/.*[Ss]etup [Tt]oken[: ]*//' | tr -d '[:space:]' || true)"
+  if [[ -z "$SETUP_TOKEN" ]]; then
+    warn "setup token မ တွေ့ — log ကို စစ်ပါ: docker compose -f $ARTEX_DIR/docker-compose.yml logs artex | grep -i 'setup token'"
+  else
+    if [[ -z "${ARTEX_PASSWORD:-}" ]]; then
+      ARTEX_PASSWORD="Artex-$(openssl rand -hex 7 2>/dev/null || python3 -c 'import secrets;print(secrets.token_hex(7))')"
+      ok "admin password အသစ် ဆောက်ပြီ (Artex-…)"
+    fi
+    INIT_BODY="$(printf '{"password":"%s","setup_token":"%s"}' "$ARTEX_PASSWORD" "$SETUP_TOKEN")"
+    if curl -sf -m 10 -X POST "$ARTEX_BASE/api/auth/init" -H "Content-Type: application/json" -d "$INIT_BODY" >/dev/null 2>&1; then
+      ok "admin password သတ်မှတ်ပြီ (username: ARTEX)"
+    else
+      warn "auth/init မ အောင်ဘူး — ARTEX UI /setup မှာ ကိုယ်တိုင် သတ်မှတ်ပါ"
+    fi
+  fi
+fi
+
+# ---- login check ---------------------------------------------------------
+LOGIN_OK=0
+if [[ -n "${ARTEX_PASSWORD:-}" ]]; then
+  LOGIN_BODY="$(printf '{"username":"ARTEX","password":"%s"}' "$ARTEX_PASSWORD")"
+  if curl -sf -m 10 -X POST "$ARTEX_BASE/api/auth/login" -H "Content-Type: application/json" -d "$LOGIN_BODY" \
+      | grep -q '"token"'; then
+    LOGIN_OK=1; ok "login စစ်ပြီ — token ရတယ်"
+  else
+    warn "login မ ရ — password ကို စစ်ပါ"
+  fi
+fi
+
 ENV_FILE="$APP_DIR/mhtlab.env"
 if [[ -d "$APP_DIR" ]]; then
   touch "$ENV_FILE"
   chmod 600 "$ENV_FILE"
-  grep -q '^ARTEX_URL=' "$ENV_FILE" || echo "ARTEX_URL=http://127.0.0.1:$ARTEX_PORT" >> "$ENV_FILE"
+  grep -q '^ARTEX_URL=' "$ENV_FILE" || echo "ARTEX_URL=$ARTEX_BASE" >> "$ENV_FILE"
   if [[ -n "${ARTEX_PASSWORD:-}" ]]; then
     grep -q '^ARTEX_PASSWORD=' "$ENV_FILE" \
       && sed -i "s|^ARTEX_PASSWORD=.*|ARTEX_PASSWORD=$ARTEX_PASSWORD|" "$ENV_FILE" \
       || echo "ARTEX_PASSWORD=$ARTEX_PASSWORD" >> "$ENV_FILE"
-    ok "ARTEX_PASSWORD → $ENV_FILE"
+    ok "ARTEX_URL + ARTEX_PASSWORD → $ENV_FILE"
   else
     grep -q '^ARTEX_PASSWORD=' "$ENV_FILE" || echo "ARTEX_PASSWORD=" >> "$ENV_FILE"
     warn "ARTEX_PASSWORD မထည့်ရသေး — MHT Lab ရဲ့ [ artex ] tab မှာ login လုပ်ပါ (သို့) $ENV_FILE မှာ ထည့်ပါ"
   fi
   if [[ -f "/etc/systemd/system/$SVC.service" ]]; then
-    grep -q 'artex.env' "/etc/systemd/system/$SVC.service" || true
     systemctl restart "$SVC" 2>/dev/null || true
     ok "mhtlab restart"
   fi
 else
   warn "$APP_DIR မ ရှိ — MHT Lab ကို setup.sh နဲ့ အရင်တင်ပါ"
 fi
-
-SETUP_TOKEN="$(docker compose -f "$ARTEX_DIR/docker-compose.yml" logs artex 2>/dev/null | grep -i 'Setup token' | tail -1 | sed 's/.*[Ss]etup [Tt]oken[: ]*//' | tr -d '[:space:]' || true)"
 
 cat <<EOF
 
@@ -112,14 +160,12 @@ cat <<EOF
 
   console : http://127.0.0.1:$ARTEX_PORT   ← loopback only (tunnel နဲ့ပဲ ဖွင့်ပါ)
   folder  : $ARTEX_DIR
+  login   : username ARTEX · password ${ARTEX_PASSWORD:-<mhtlab.env ထဲမှာ ကြည့်ပါ>}
   logs    : docker compose -f $ARTEX_DIR/docker-compose.yml logs -f artex
   stop    : docker compose -f $ARTEX_DIR/docker-compose.yml down
 
-  ပထမအကြိမ် — admin password သတ်မှတ်ရန်:
-    1. http://127.0.0.1:$ARTEX_PORT/setup ကို ဖွင့်ပါ (သို့မဟုတ် SSH tunnel)
-    2. setup token ထည့်ပါ:  ${SETUP_TOKEN:-<docker compose logs artex | grep "Setup token">}
-    3. password သတ်မှတ်ပြီးရင် MHT Lab [ artex ] tab မှာ ARTEX_PASSWORD ကို ထည့်ပါ
-       (သို့မဟုတ်  $ENV_FILE ထဲ ARTEX_PASSWORD=... ထည့်ပြီး systemctl restart $SVC)
+  MHT Lab [ artex ] tab ကို ဖွင့်ကြည့်ပါ — engine status က online / authenticated
+  ဖြစ်နေရမယ်။
 
   LLM မရှိသေးရင် ARTEX UI → System → LLM မှာ ANTHROPIC_API_KEY / OPENAI_API_KEY
   (သို့မဟုတ် local Ollama) ထည့်ပါ — မရှိရင် task တွေ worker မ run နိုင်ပါ.
