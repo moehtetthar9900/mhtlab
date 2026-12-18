@@ -1567,8 +1567,12 @@ function esc(s){
 
 function axConsoleUrl(){
   const saved = (localStorage.getItem('artex_console') || '').trim();
-  if(saved) return saved;
-  return (axData && axData.status && axData.status.public_url) || 'http://127.0.0.1:8787';
+  const pub = (axData && axData.status && axData.status.public_url) || '';
+  const isLocal = u => /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(u);
+  const onLocal = /^(127\.0\.0\.1|localhost)$/i.test(location.hostname);
+  // a loopback URL saved on this machine is useless from a remote dashboard
+  if(saved && (onLocal || !isLocal(saved) || !pub)) return saved;
+  return pub || 'http://127.0.0.1:8787';
 }
 
 function axSyncInputs(){

@@ -162,6 +162,12 @@ if [[ -d "$APP_DIR" ]]; then
   touch "$ENV_FILE"
   chmod 600 "$ENV_FILE"
   grep -q '^ARTEX_URL=' "$ENV_FILE" || echo "ARTEX_URL=$ARTEX_BASE" >> "$ENV_FILE"
+  if [[ -n "${ARTEX_PUBLIC_URL:-}" ]]; then
+    grep -q '^ARTEX_PUBLIC_URL=' "$ENV_FILE" \
+      && sed -i "s|^ARTEX_PUBLIC_URL=.*|ARTEX_PUBLIC_URL=$ARTEX_PUBLIC_URL|" "$ENV_FILE" \
+      || echo "ARTEX_PUBLIC_URL=$ARTEX_PUBLIC_URL" >> "$ENV_FILE"
+    ok "ARTEX_PUBLIC_URL → $ENV_FILE"
+  fi
   if [[ -n "${ARTEX_PASSWORD:-}" ]]; then
     grep -q '^ARTEX_PASSWORD=' "$ENV_FILE" \
       && sed -i "s|^ARTEX_PASSWORD=.*|ARTEX_PASSWORD=$ARTEX_PASSWORD|" "$ENV_FILE" \
