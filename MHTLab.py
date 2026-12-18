@@ -2700,7 +2700,7 @@ def api_artex_verify():
     except Exception:
         timeout_s = 0
     if timeout_s <= 0:
-        timeout_s = 180
+        timeout_s = 240
     listing = ", ".join("%s / %s" % (u, p) for u, p in pairs)
     body = {
         "name": "MHT Lab verify · " + host,
@@ -2710,7 +2710,8 @@ def api_artex_verify():
             "Reported working pairs (%d): %s\n"
             "Login form: user field = %s, password field = %s.\n"
             "Success detection: %s\n"
-            "For EACH reported pair: send a real login request from the sandbox "
+            "Start with a read-only GET of the login page (load the form — the platform requires a GET baseline before state-changing requests), "
+            "then for EACH reported pair send a real login POST request from the sandbox "
             "(curl or python3 urllib — Python `requests` is NOT installed, raw sockets fail, curl/urllib honor HTTP(S)_PROXY) "
             "to confirm the pair actually authenticates. Then record exactly one finding summarising which pairs succeeded and which failed, "
             "linked to the target asset (asset_ids) with the HTTP request/response evidence and its bound traffic_refs. "
