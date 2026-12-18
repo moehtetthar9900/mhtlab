@@ -1946,6 +1946,7 @@ let axTrBusy = false;
 let axTrFailAt = 0;
 let axTrErr = '';
 let axModalData = null;     // {fid, f, binds} for the open finding modal
+let axModalSig = '';        // signature of the last painted modal (skip needless repaints)
 
 function axTrKey(fid, field){ return axLang + '|' + fid + '|' + field; }
 function axTrField(fid, field, orig){
@@ -2006,7 +2007,7 @@ async function axTranslateModal(){
     if(axTrKey(fid, 'note_' + b.id) in axTr) return;
     need['note_' + b.id] = String(b.note);
   });
-  if(!Object.keys(need).length){ axPaintModal(); return; }
+  if(!Object.keys(need).length){ if(axModalSignature() !== axModalSig) axPaintModal(); return; }
   axTrBusy = true;
   axPaintModal();
   try{
@@ -2021,7 +2022,7 @@ async function axTranslateModal(){
     }
   }catch(e){ axTrErr = 'translate error'; axTrFailAt = Date.now(); }
   finally{ axTrBusy = false; }
-  if(axModalData && axModalData.fid === fid) axPaintModal();
+  if(axModalData && axModalData.fid === fid && axModalSignature() !== axModalSig) axPaintModal();
 }
 
 $('axLang').onclick = async (ev) => {
@@ -2086,6 +2087,7 @@ function axRender(d){
   $('axHint').textContent = s.error ? ('! ' + s.error) : '';
 
   const ts = d.tasks || [];
+  const tasksTop = $('axTasks').scrollTop;
   $('axTasks').innerHTML = ts.length ? ts.map(t => {
     const sev = t.findings || {};
     const total = (sev.critical||0) + (sev.high||0) + (sev.medium||0) + (sev.low||0);
@@ -2101,8 +2103,10 @@ function axRender(d){
       (t.in_flight ? ` <span style="color:var(--green)">· ${t.in_flight} worker</span>` : '') +
       act + `</div>`;
   }).join('') : '<div>no tasks yet — launch one from the left</div>';
+  $('axTasks').scrollTop = tasksTop;
 
   const fs = d.findings || [];
+  const findTop = $('axFindings').scrollTop;
   $('axFindings').innerHTML = fs.length ? fs.map(f => {
     const sev = f.severity || 'low';
     const asset = (f.assets && f.assets.length) ? ' — ' + esc(f.assets.join(', ')) : '';
@@ -2111,6 +2115,7 @@ function axRender(d){
     return `<div class="ax-finding clickable" data-fid="${esc(f.id)}"><span class="ax-sev ${esc(sev)}">[${esc(sev)}]</span> ${esc(nm)}${asset}<span class="ax-more">› details</span>` +
       (sm ? `<div class="ax-sum">${esc(sm)}</div>` : '') + `</div>`;
   }).join('') + (axLang === 'my' && axTrErr ? `<div class="ax-trnote">! ${esc(axTrErr)}</div>` : '') : '<div>no findings yet</div>';
+  $('axFindings').scrollTop = findTop;
 }
 
 async function axPoll(){
@@ -2205,8 +2210,22 @@ function axModalPending(){
   return (binds || []).some(b => b.note && !(axTrKey(fid, 'note_' + b.id) in axTr));
 }
 
+function axModalSignature(){
+  if(!axModalData) return '';
+  const {fid, f, binds} = axModalData;
+  let cnt = 0;
+  ['name', 'summary', 'report', 'evidence', 'counterevidence', 'confidence_rationale'].forEach(k => { if(axTrKey(fid, k) in axTr) cnt++; });
+  (binds || []).forEach(b => { if(axTrKey(fid, 'note_' + b.id) in axTr) cnt++; });
+  return [fid, axLang, axModalPending() ? 1 : 0, (axLang === 'my' ? axTrErr : ''), cnt].join('|');
+}
+
 function axPaintModal(){
   if(!axModalData) return;
+  const modalEl = $('axModal');
+  const prevModalTop = modalEl.scrollTop;
+  const prevMd = $('axmBody').querySelector('.ax-md');
+  const prevMdTop = prevMd ? prevMd.scrollTop : 0;
+  const prevBoxes = Array.from($('axmBody').querySelectorAll('.ax-box')).map(x => x.scrollTop);
   const {fid, f, binds} = axModalData;
   const T = (field, v) => axTrField(fid, field, v);
   const sev = (f.severity || 'low').toLowerCase();
@@ -2244,7 +2263,12 @@ function axPaintModal(){
       `<div class="ax-bind-body" data-bid="${esc(b.id)}"></div></div>`;
   }).join('') : '<div class="ax-box">bound traffic မရှိပါ</div>') + `</div>`);
   $('axmBody').innerHTML = parts.join('');
+  modalEl.scrollTop = prevModalTop;
+  const md2 = $('axmBody').querySelector('.ax-md');
+  if(md2) md2.scrollTop = prevMdTop;
+  Array.from($('axmBody').querySelectorAll('.ax-box')).forEach((x, i) => { if(prevBoxes[i] != null) x.scrollTop = prevBoxes[i]; });
   axLoadBindBodies(fid, binds);
+  axModalSig = axModalSignature();
 }
 
 async function axOpenFinding(fid){
@@ -2253,6 +2277,7 @@ async function axOpenFinding(fid){
   $('axmTitle').innerHTML = '<span style="color:var(--dim)">loading finding #' + esc(fid) + '…</span>';
   $('axmMeta').innerHTML = ''; $('axmBody').innerHTML = '';
   modal.hidden = false;
+  modal.scrollTop = 0; axModalSig = '';
   try{
     const [d, t] = await Promise.all([
       (await apiFetch('/api/artex/findings/' + encodeURIComponent(fid))).json(),
