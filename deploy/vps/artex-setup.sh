@@ -72,6 +72,15 @@ if [[ ! -f "$ARTEX_DIR/.env" ]]; then
 else
   ok ".env ရှိပြီးသား — အတိုင်း ထား"
 fi
+
+# newer upstream compose requires ARTEX_RUNNER_TOKEN (empty value = compose refuses to start)
+if grep -qE '^ARTEX_RUNNER_TOKEN=$' "$ARTEX_DIR/.env" 2>/dev/null; then
+  RUNNER_TOK="$(openssl rand -hex 24 2>/dev/null || python3 -c 'import secrets;print(secrets.token_hex(24))')"
+  sed -i.bak "s|^ARTEX_RUNNER_TOKEN=.*|ARTEX_RUNNER_TOKEN=$RUNNER_TOK|" "$ARTEX_DIR/.env"
+  rm -f "$ARTEX_DIR/.env.bak"
+  chmod 600 "$ARTEX_DIR/.env"
+  ok "ARTEX_RUNNER_TOKEN ဆောက်ပြီ"
+fi
 mkdir -p "$ARTEX_DIR/data" "$ARTEX_DIR/keys"
 
 step "4/6  build + start (ပထမအကြိမ်ဆို မိနစ်အနည်းငယ် ကြာတယ်)"
