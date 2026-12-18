@@ -1636,8 +1636,13 @@ async function apiFetch(path, opts){
   }
   opts.headers = h;
   const r = await fetch(path, opts);
-  if(r.status === 401 && fbEnabled && !path.startsWith('/api/auth/')){
-    location.reload();
+  if(r.status === 401 && fbEnabled && fbUser && !path.startsWith('/api/auth/')){
+    // token rejected mid-session → refresh once (throttled, never a reload loop)
+    const last = +(sessionStorage.getItem('auth_reload_at') || 0);
+    if(Date.now() - last > 15000){
+      sessionStorage.setItem('auth_reload_at', String(Date.now()));
+      location.reload();
+    }
   }
   return r;
 }
@@ -1770,8 +1775,10 @@ function draw(samples){
 
 /* ---------------- poll ---------------- */
 async function poll(){
+  if(!window.__started) return;          // wait until auth resolved (gate → app)
   try{
     const s = await (await apiFetch('/api/stats')).json();
+    if(!s || s.ok === false || typeof s.total === 'undefined') return;
     $('sTotal').textContent = s.total;
     $('sRps').textContent = s.rps;
     $('sOk').textContent = s.ok;
@@ -1995,6 +2002,7 @@ function startApp(){
   setInterval(() => { if(tab === 'artex') axPoll(); else axStatusLight(); }, 4000);
   axStatusLight();
   axSyncInputs();
+  poll();
   /* deep link: #ddos / #brute / #artex / #members */
   const h = (location.hash || '').replace('#', '');
   const el = h && document.querySelector('.tab[data-tab="' + h + '"]');
