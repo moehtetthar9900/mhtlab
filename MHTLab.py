@@ -2646,8 +2646,8 @@ def api_artex_spray():
             "Run the whole spray from one sandbox script (curl or python3 urllib) instead of one tool call per attempt. "
             "The sandbox has no direct network: curl/urllib honor HTTP(S)_PROXY, Python `requests` is NOT installed, "
             "and raw sockets fail. Do not ask the operator for help.\n"
-            "If a valid credential pair is found, record it as a finding with the HTTP request/response evidence "
-            "and stop testing that account. Stay strictly within %s; do not test other hosts or other attack classes."
+            "If a valid credential pair is found, record it as ONE finding linked to the target asset (asset_ids) with the HTTP request/response evidence and its bound traffic_refs, and stop testing that account. "
+            "Record at most one finding for the whole spray. Stay strictly within %s; do not test other hosts or other attack classes."
             % (
                 strategy, url,
                 len(users), ", ".join(users[:60]),
@@ -2712,8 +2712,9 @@ def api_artex_verify():
             "Success detection: %s\n"
             "For EACH reported pair: send a real login request from the sandbox "
             "(curl or python3 urllib — Python `requests` is NOT installed, raw sockets fail, curl/urllib honor HTTP(S)_PROXY) "
-            "to confirm the pair actually authenticates. Then record one finding summarising which pairs succeeded and which failed, "
-            "with the HTTP request/response evidence. Do not re-run the whole username/password list — only test the reported pairs. "
+            "to confirm the pair actually authenticates. Then record exactly one finding summarising which pairs succeeded and which failed, "
+            "linked to the target asset (asset_ids) with the HTTP request/response evidence and its bound traffic_refs. "
+            "Do not re-run the whole username/password list — only test the reported pairs. "
             "Do not ask the operator for help. Stay strictly within %s; do not test other hosts or other attack classes."
             % (
                 url, len(pairs), listing, uf, pf,
