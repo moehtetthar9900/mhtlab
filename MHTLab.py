@@ -2249,6 +2249,7 @@ class ArtexBridge:
         self.last_error = ""
         self._last_login_try = 0.0
         self._login_block_until = 0.0
+        self._login_lock = threading.Lock()
 
     def _raw(self, method, path, body=None, timeout=None, auth=True):
         headers = {"Accept": "application/json"}
@@ -2308,18 +2309,22 @@ class ArtexBridge:
             return True
         if not ARTEX_PASSWORD:
             return False
-        if time.time() < self._login_block_until:
-            return False
-        if time.time() - self._last_login_try < 15:
-            return False
-        ok, _ = self.login()
-        return ok
+        with self._login_lock:
+            if self.token:
+                return True
+            if time.time() < self._login_block_until:
+                return False
+            if time.time() - self._last_login_try < 15:
+                return False
+            ok, _ = self.login()
+            return ok
 
     def call(self, method, path, body=None, timeout=None):
         self.ensure()
         st, data = self._raw(method, path, body, timeout=timeout)
         if st == 401 and ARTEX_PASSWORD and time.time() >= self._login_block_until:
-            ok, _ = self.login()
+            with self._login_lock:
+                ok, _ = self.login()
             if ok:
                 st, data = self._raw(method, path, body, timeout=timeout)
         return st, data
