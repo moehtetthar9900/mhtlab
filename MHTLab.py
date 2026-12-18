@@ -1215,6 +1215,10 @@ PAGE = r"""<!DOCTYPE html>
   .ax-finding.clickable{cursor:pointer;padding:5px 6px;margin:0 -6px;border-radius:2px}
   .ax-finding.clickable:hover{background:rgba(0,255,156,.07)}
   .ax-finding .ax-more{color:var(--green2);font-size:10px;margin-left:6px;white-space:nowrap}
+  .ax-lang{display:inline-flex;border:1px solid var(--line);border-radius:2px;overflow:hidden;vertical-align:middle}
+  .ax-lang button{background:transparent;border:0;color:var(--dim);font-size:10px;letter-spacing:.05em;padding:3px 9px;cursor:pointer;text-transform:none;line-height:1.5}
+  .ax-lang button.on{background:rgba(0,255,156,.13);color:var(--green)}
+  .ax-trnote{color:var(--amber);font-size:10.5px;margin-top:6px}
   .ax-act{margin-left:6px;padding:2px 7px;font-size:10px}
   .ax-modal{position:fixed;inset:0;z-index:70;background:rgba(3,8,7,.84);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);display:flex;align-items:flex-start;justify-content:center;padding:28px 14px;overflow:auto}
   .ax-modal[hidden]{display:none}
@@ -1578,9 +1582,12 @@ PAGE = r"""<!DOCTYPE html>
           <div class="hint">Task ကို click ရင် findings ကို အဲ့ task အတွက်ပဲ စစ်ပြတယ်။ pause / resume ကို inline နှိပ်လို့ရတယ်။</div>
         </div>
         <div class="card" style="margin-top:14px">
-          <h2>artex_findings</h2>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:16px">
+            <h2 style="margin-bottom:0">artex_findings</h2>
+            <div class="ax-lang" id="axLang"><button type="button" data-lang="en">EN</button><button type="button" data-lang="my">မြန်မာ</button></div>
+          </div>
           <div class="log" id="axFindings" style="height:230px"><div>—</div></div>
-          <div class="hint">Finding ကို click ရင် report, evidence, bound traffic (request/response) တွေကို popup ထဲမှာ အသေးစိတ် ကြည့်လို့ရတယ်။</div>
+          <div class="hint">Finding ကို click ရင် report, evidence, bound traffic (request/response) တွေကို popup ထဲမှာ အသေးစိတ် ကြည့်လို့ရတယ်။ EN / မြန်မာ နှိပ်ရင် စာသားတွေကို ဘာသာပြန်ပြီး ဖတ်လို့ရတယ်။</div>
         </div>
       </div>
     </div>
@@ -1932,6 +1939,104 @@ let axSel = '';
 let axData = null;
 let axBusy = false;
 
+/* ---- finding translation (EN <-> မြန်မာ) ---- */
+let axLang = (localStorage.getItem('axLang') === 'my') ? 'my' : 'en';
+const axTr = {};            // "lang|fid|field" -> translated text
+let axTrBusy = false;
+let axTrFailAt = 0;
+let axTrErr = '';
+let axModalData = null;     // {fid, f, binds} for the open finding modal
+
+function axTrKey(fid, field){ return axLang + '|' + fid + '|' + field; }
+function axTrField(fid, field, orig){
+  if(axLang === 'en') return orig;
+  const k = axTrKey(fid, field);
+  return (k in axTr) ? axTr[k] : orig;
+}
+function axLangPaint(){
+  document.querySelectorAll('#axLang button').forEach(b => b.classList.toggle('on', b.dataset.lang === axLang));
+}
+
+async function axTranslateFindings(){
+  if(axLang !== 'my' || axTrBusy || !axData) return;
+  if(axTrFailAt && Date.now() - axTrFailAt < 20000) return;
+  const fs = axData.findings || [];
+  const need = {};
+  fs.forEach(f => {
+    ['name', 'summary'].forEach(field => {
+      const v = f[field];
+      if(!v) return;
+      if(axTrKey(f.id, field) in axTr) return;
+      need['f' + f.id + '__' + field] = String(v);
+    });
+  });
+  const keys = Object.keys(need);
+  if(!keys.length){ axTrErr = ''; return; }
+  axTrBusy = true;
+  try{
+    const r = await post('/api/artex/translate', {texts: need, target: 'my'});
+    if(!r.ok){ axTrErr = r.error || 'translate failed'; axTrFailAt = Date.now(); }
+    else {
+      axTrErr = ''; axTrFailAt = 0;
+      fs.forEach(f => {
+        ['name', 'summary'].forEach(field => {
+          const k = 'f' + f.id + '__' + field;
+          if(r.texts && typeof r.texts[k] === 'string' && r.texts[k].trim()) axTr[axTrKey(f.id, field)] = r.texts[k];
+        });
+      });
+      axRender(axData);
+    }
+  }catch(e){ axTrErr = 'translate error'; axTrFailAt = Date.now(); }
+  finally{ axTrBusy = false; }
+}
+
+async function axTranslateModal(){
+  if(axLang !== 'my' || !axModalData || axTrBusy) return;
+  if(axTrFailAt && Date.now() - axTrFailAt < 20000) return;
+  const {fid, f, binds} = axModalData;
+  const need = {};
+  ['name', 'summary', 'report', 'evidence', 'counterevidence', 'confidence_rationale'].forEach(field => {
+    const v = f[field];
+    if(!v) return;
+    if(axTrKey(fid, field) in axTr) return;
+    need[field] = String(v);
+  });
+  (binds || []).forEach(b => {
+    if(!b.note) return;
+    if(axTrKey(fid, 'note_' + b.id) in axTr) return;
+    need['note_' + b.id] = String(b.note);
+  });
+  if(!Object.keys(need).length){ axPaintModal(); return; }
+  axTrBusy = true;
+  axPaintModal();
+  try{
+    const r = await post('/api/artex/translate', {texts: need, target: 'my'});
+    if(!r.ok){ axTrErr = r.error || 'translate failed'; axTrFailAt = Date.now(); }
+    else {
+      axTrErr = ''; axTrFailAt = 0;
+      Object.keys(need).forEach(k => {
+        const v = r.texts && r.texts[k];
+        if(typeof v === 'string' && v.trim()) axTr[axTrKey(fid, k)] = v;
+      });
+    }
+  }catch(e){ axTrErr = 'translate error'; axTrFailAt = Date.now(); }
+  finally{ axTrBusy = false; }
+  if(axModalData && axModalData.fid === fid) axPaintModal();
+}
+
+$('axLang').onclick = async (ev) => {
+  const b = ev.target.closest('button[data-lang]');
+  if(!b) return;
+  axLang = b.dataset.lang === 'my' ? 'my' : 'en';
+  localStorage.setItem('axLang', axLang);
+  axTrFailAt = 0; axTrErr = '';
+  axLangPaint();
+  if(axData) axRender(axData);
+  if(axModalData) axPaintModal();
+  if(axLang === 'my'){ await axTranslateFindings(); if(axModalData) axTranslateModal(); }
+};
+axLangPaint();
+
 function esc(s){
   return String(s == null ? '' : s).replace(/[&<>"']/g, c => (
     {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]
@@ -2001,9 +2106,11 @@ function axRender(d){
   $('axFindings').innerHTML = fs.length ? fs.map(f => {
     const sev = f.severity || 'low';
     const asset = (f.assets && f.assets.length) ? ' — ' + esc(f.assets.join(', ')) : '';
-    return `<div class="ax-finding clickable" data-fid="${esc(f.id)}"><span class="ax-sev ${esc(sev)}">[${esc(sev)}]</span> ${esc(f.name)}${asset}<span class="ax-more">› details</span>` +
-      (f.summary ? `<div class="ax-sum">${esc(f.summary)}</div>` : '') + `</div>`;
-  }).join('') : '<div>no findings yet</div>';
+    const nm = axTrField(f.id, 'name', f.name);
+    const sm = axTrField(f.id, 'summary', f.summary || '');
+    return `<div class="ax-finding clickable" data-fid="${esc(f.id)}"><span class="ax-sev ${esc(sev)}">[${esc(sev)}]</span> ${esc(nm)}${asset}<span class="ax-more">› details</span>` +
+      (sm ? `<div class="ax-sum">${esc(sm)}</div>` : '') + `</div>`;
+  }).join('') + (axLang === 'my' && axTrErr ? `<div class="ax-trnote">! ${esc(axTrErr)}</div>` : '') : '<div>no findings yet</div>';
 }
 
 async function axPoll(){
@@ -2014,6 +2121,7 @@ async function axPoll(){
     const r = await apiFetch('/api/artex/overview' + q);
     const d = await r.json();
     axRender(d);
+    if(axLang === 'my'){ await axTranslateFindings(); if(axModalData) axTranslateModal(); }
     axSyncInputs();
   }catch(e){
     $('axStatus').innerHTML = '<div class="code">artex <b style="color:var(--red)">bridge error</b></div>';
@@ -2074,8 +2182,74 @@ $('axmClose').onclick = axCloseModal;
 $('axModal').onclick = (ev) => { if(ev.target === $('axModal')) axCloseModal(); };
 document.addEventListener('keydown', (ev) => { if(ev.key === 'Escape' && !$('axModal').hidden) axCloseModal(); });
 
+async function axLoadBindBodies(fid, binds){
+  (binds || []).forEach(async b => {
+    try{
+      const r = await (await apiFetch('/api/artex/findings/' + encodeURIComponent(fid) + '/traffic/' + encodeURIComponent(b.id))).json();
+      const host = Array.from($('axmBody').querySelectorAll('.ax-bind-body')).find(x => x.dataset.bid === String(b.id));
+      if(!host) return;
+      if(!r.ok){ host.innerHTML = `<div class="lbl" style="color:var(--red)">! ${esc(r.error || 'load failed')}</div>`; return; }
+      const det = r.detail || {};
+      const req = (det.request && det.request.content) || '';
+      const res = (det.response && det.response.content) || '';
+      host.innerHTML = `<div class="lbl">request body</div><pre>${esc(req || '—')}</pre><div class="lbl">response body</div><pre>${esc(res || '—')}</pre>`;
+    }catch(e){}
+  });
+}
+
+function axModalPending(){
+  if(axLang !== 'my' || !axModalData) return false;
+  const {fid, f, binds} = axModalData;
+  const fields = ['name', 'summary', 'report', 'evidence', 'counterevidence', 'confidence_rationale'];
+  if(fields.some(k => f[k] && !(axTrKey(fid, k) in axTr))) return true;
+  return (binds || []).some(b => b.note && !(axTrKey(fid, 'note_' + b.id) in axTr));
+}
+
+function axPaintModal(){
+  if(!axModalData) return;
+  const {fid, f, binds} = axModalData;
+  const T = (field, v) => axTrField(fid, field, v);
+  const sev = (f.severity || 'low').toLowerCase();
+  $('axmTitle').innerHTML = `<span class="ax-sev ${esc(sev)}">[${esc(sev)}]</span> ${esc(T('name', f.name || 'finding'))}`;
+  const chips = [];
+  chips.push(`status <b>${esc(f.status || '—')}</b>`);
+  if(f.vulnclass) chips.push(`class <b>${esc(f.vulnclass)}</b>`);
+  if(f.verification_status) chips.push(`verified <b style="color:${f.verification_status === 'verified' ? 'var(--green)' : 'var(--dim)'}">${esc(f.verification_status)}</b>`);
+  if(f.poe_level != null) chips.push(`poe <b>${esc(f.poe_level)}</b>`);
+  if(f.traffic_count != null) chips.push(`traffic <b>${esc(f.traffic_count)}</b>`);
+  if(f.report_state && f.report_state !== 'none') chips.push(`report <b>${esc(f.report_state)}</b>`);
+  if(f.task_id) chips.push(`task <b>#${esc(f.task_id)}</b>`);
+  if(f.ts) chips.push(`time <b>${esc(f.ts)}</b>`);
+  let pending = axModalPending();
+  $('axmMeta').innerHTML = chips.map(c => `<div class="code">${c}</div>`).join('') +
+    (pending ? '<div class="code" style="color:var(--amber)">ဘာသာပြန်နေသည်…</div>' : '') +
+    (axTrErr && axLang === 'my' ? `<div class="code" style="color:var(--red)">${esc(axTrErr)}</div>` : '');
+  const parts = [];
+  const assets = (f.assets || []).map(a => a.label || a.value || a.url || a.host || '').filter(Boolean);
+  if(assets.length) parts.push(`<div class="ax-sec"><h3>assets</h3><div class="ax-box">${esc(assets.join('\n'))}</div></div>`);
+  if(f.summary) parts.push(`<div class="ax-sec"><h3>summary</h3><div class="ax-box">${esc(T('summary', f.summary))}</div></div>`);
+  if(f.report) parts.push(`<div class="ax-sec"><h3>report</h3><div class="ax-md">${mdToHtml(T('report', f.report))}</div></div>`);
+  else parts.push(`<div class="ax-sec"><h3>report</h3><div class="ax-box">report မရှိသေးပါ</div></div>`);
+  if(f.evidence) parts.push(`<div class="ax-sec"><h3>evidence</h3><div class="ax-box">${esc(T('evidence', f.evidence))}</div></div>`);
+  if(f.counterevidence) parts.push(`<div class="ax-sec"><h3>counterevidence</h3><div class="ax-box">${esc(T('counterevidence', f.counterevidence))}</div></div>`);
+  if(f.confidence_rationale) parts.push(`<div class="ax-sec"><h3>confidence rationale</h3><div class="ax-box">${esc(T('confidence_rationale', f.confidence_rationale))}</div></div>`);
+  parts.push(`<div class="ax-sec"><h3>bound traffic (${binds.length})</h3>` + (binds.length ? binds.map(b => {
+    const s = b.snapshot || {};
+    const role = (b.role || 'supporting').toLowerCase();
+    const stc = (s.status != null && s.status < 400) ? 'var(--green2)' : 'var(--red)';
+    const note = T('note_' + b.id, b.note || '');
+    return `<div class="ax-bind" data-bid="${esc(b.id)}">` +
+      `<div class="ax-bind-head"><span class="ax-role ${esc(role)}">${esc(role)}</span><b>${esc(s.method || '')}</b> <span style="word-break:break-all">${esc(s.url || '')}</span> <span style="color:${stc}">${esc(s.status != null ? s.status : '')}</span> <span style="color:var(--dim)">${esc(s.resp_len != null ? s.resp_len + 'B' : '')}</span></div>` +
+      (note ? `<div style="color:var(--dim);font-size:11px;margin-top:4px">${esc(note)}</div>` : '') +
+      `<div class="ax-bind-body" data-bid="${esc(b.id)}"></div></div>`;
+  }).join('') : '<div class="ax-box">bound traffic မရှိပါ</div>') + `</div>`);
+  $('axmBody').innerHTML = parts.join('');
+  axLoadBindBodies(fid, binds);
+}
+
 async function axOpenFinding(fid){
   const modal = $('axModal');
+  axModalData = null;
   $('axmTitle').innerHTML = '<span style="color:var(--dim)">loading finding #' + esc(fid) + '…</span>';
   $('axmMeta').innerHTML = ''; $('axmBody').innerHTML = '';
   modal.hidden = false;
@@ -2085,51 +2259,10 @@ async function axOpenFinding(fid){
       (await apiFetch('/api/artex/findings/' + encodeURIComponent(fid) + '/traffic')).json()
     ]);
     if(!d.ok){ $('axmTitle').textContent = '! ' + (d.error || 'finding load failed'); return; }
-    const f = d.finding || {};
-    const sev = (f.severity || 'low').toLowerCase();
-    $('axmTitle').innerHTML = `<span class="ax-sev ${esc(sev)}">[${esc(sev)}]</span> ${esc(f.name || 'finding')}`;
-    const chips = [];
-    chips.push(`status <b>${esc(f.status || '—')}</b>`);
-    if(f.vulnclass) chips.push(`class <b>${esc(f.vulnclass)}</b>`);
-    if(f.verification_status) chips.push(`verified <b style="color:${f.verification_status === 'verified' ? 'var(--green)' : 'var(--dim)'}">${esc(f.verification_status)}</b>`);
-    if(f.poe_level != null) chips.push(`poe <b>${esc(f.poe_level)}</b>`);
-    if(f.traffic_count != null) chips.push(`traffic <b>${esc(f.traffic_count)}</b>`);
-    if(f.report_state && f.report_state !== 'none') chips.push(`report <b>${esc(f.report_state)}</b>`);
-    if(f.task_id) chips.push(`task <b>#${esc(f.task_id)}</b>`);
-    if(f.ts) chips.push(`time <b>${esc(f.ts)}</b>`);
-    $('axmMeta').innerHTML = chips.map(c => `<div class="code">${c}</div>`).join('');
-    const parts = [];
-    const assets = (f.assets || []).map(a => a.label || a.value || a.url || a.host || '').filter(Boolean);
-    if(assets.length) parts.push(`<div class="ax-sec"><h3>assets</h3><div class="ax-box">${esc(assets.join('\n'))}</div></div>`);
-    if(f.summary) parts.push(`<div class="ax-sec"><h3>summary</h3><div class="ax-box">${esc(f.summary)}</div></div>`);
-    if(f.report) parts.push(`<div class="ax-sec"><h3>report</h3><div class="ax-md">${mdToHtml(f.report)}</div></div>`);
-    else parts.push(`<div class="ax-sec"><h3>report</h3><div class="ax-box">report မရှိသေးပါ</div></div>`);
-    if(f.evidence) parts.push(`<div class="ax-sec"><h3>evidence</h3><div class="ax-box">${esc(f.evidence)}</div></div>`);
-    if(f.counterevidence) parts.push(`<div class="ax-sec"><h3>counterevidence</h3><div class="ax-box">${esc(f.counterevidence)}</div></div>`);
-    if(f.confidence_rationale) parts.push(`<div class="ax-sec"><h3>confidence rationale</h3><div class="ax-box">${esc(f.confidence_rationale)}</div></div>`);
-    const binds = ((t && t.ok === false) ? [] : (t.bindings || []));
-    parts.push(`<div class="ax-sec"><h3>bound traffic (${binds.length})</h3>` + (binds.length ? binds.map(b => {
-      const s = b.snapshot || {};
-      const role = (b.role || 'supporting').toLowerCase();
-      const stc = (s.status != null && s.status < 400) ? 'var(--green2)' : 'var(--red)';
-      return `<div class="ax-bind" data-bid="${esc(b.id)}">` +
-        `<div class="ax-bind-head"><span class="ax-role ${esc(role)}">${esc(role)}</span><b>${esc(s.method || '')}</b> <span style="word-break:break-all">${esc(s.url || '')}</span> <span style="color:${stc}">${esc(s.status != null ? s.status : '')}</span> <span style="color:var(--dim)">${esc(s.resp_len != null ? s.resp_len + 'B' : '')}</span></div>` +
-        (b.note ? `<div style="color:var(--dim);font-size:11px;margin-top:4px">${esc(b.note)}</div>` : '') +
-        `<div class="ax-bind-body" data-bid="${esc(b.id)}"></div></div>`;
-    }).join('') : '<div class="ax-box">bound traffic မရှိပါ</div>') + `</div>`);
-    $('axmBody').innerHTML = parts.join('');
-    binds.forEach(async b => {
-      try{
-        const r = await (await apiFetch('/api/artex/findings/' + encodeURIComponent(fid) + '/traffic/' + encodeURIComponent(b.id))).json();
-        const host = Array.from($('axmBody').querySelectorAll('.ax-bind-body')).find(x => x.dataset.bid === String(b.id));
-        if(!host) return;
-        if(!r.ok){ host.innerHTML = `<div class="lbl" style="color:var(--red)">! ${esc(r.error || 'load failed')}</div>`; return; }
-        const det = r.detail || {};
-        const req = (det.request && det.request.content) || '';
-        const res = (det.response && det.response.content) || '';
-        host.innerHTML = `<div class="lbl">request body</div><pre>${esc(req || '—')}</pre><div class="lbl">response body</div><pre>${esc(res || '—')}</pre>`;
-      }catch(e){}
-    });
+    const binds = (t && t.ok === false) ? [] : (t.bindings || []);
+    axModalData = {fid: String(fid), f: d.finding || {}, binds};
+    axPaintModal();
+    if(axLang === 'my') axTranslateModal();
   }catch(e){
     $('axmTitle').textContent = '! finding load error';
   }
@@ -2428,6 +2561,94 @@ ARTEX_USER = os.environ.get("ARTEX_USER", "ARTEX")
 ARTEX_PASSWORD = os.environ.get("ARTEX_PASSWORD", "")
 ARTEX_TOKEN = os.environ.get("ARTEX_TOKEN", "").strip()
 ARTEX_TIMEOUT = float(os.environ.get("ARTEX_TIMEOUT", "6"))
+
+# Finding translation (EN <-> Burmese) through an OpenAI-compatible LLM endpoint.
+TRANSLATE_BASE_URL = os.environ.get("TRANSLATE_BASE_URL", "https://api.xpiki.com/v1").rstrip("/")
+TRANSLATE_API_KEY = os.environ.get("TRANSLATE_API_KEY", "").strip()
+TRANSLATE_MODEL = os.environ.get("TRANSLATE_MODEL", "claude-haiku-5-5").strip()
+_TR_CACHE = {}
+_TR_LOCK = threading.Lock()
+
+
+def _translate_texts(texts, target="my"):
+    """Translate a {key: text} dict via chat completions; returns (dict|None, err).
+
+    Results are cached in memory keyed by (target, source text) so toggling the
+    language or re-opening a finding never pays for the same translation twice.
+    """
+    out, todo = {}, {}
+    for k, v in texts.items():
+        if not isinstance(v, str) or not v.strip():
+            out[k] = v
+            continue
+        with _TR_LOCK:
+            hit = _TR_CACHE.get((target, v))
+        if hit is not None:
+            out[k] = hit
+        else:
+            todo[k] = v
+    if not todo:
+        return out, ""
+    if not TRANSLATE_API_KEY:
+        return None, "translation key not configured (set TRANSLATE_API_KEY)"
+    lang_name = {"my": "Burmese (မြန်မာဘာသာ)", "en": "English"}.get(target, target)
+    sys_prompt = (
+        "You are a precise technical translator for security assessment reports. "
+        "Translate every string value in the given JSON object into natural %s. "
+        "Keep URLs, hostnames, IPs, HTTP methods, status codes, header names, parameter names, "
+        "code, inline code spans, placeholders and product names unchanged. "
+        "Preserve markdown structure exactly (headings, bullets, bold, inline code, newlines). "
+        "Do not add commentary. Reply with ONLY a valid JSON object having exactly the same keys and string values."
+        % lang_name
+    )
+    payload = {
+        "model": TRANSLATE_MODEL,
+        "temperature": 0,
+        "messages": [
+            {"role": "system", "content": sys_prompt},
+            {"role": "user", "content": json.dumps(todo, ensure_ascii=False)},
+        ],
+    }
+    try:
+        r = requests.post(TRANSLATE_BASE_URL + "/chat/completions",
+                          headers={"Authorization": "Bearer " + TRANSLATE_API_KEY,
+                                   "Content-Type": "application/json"},
+                          json=payload, timeout=120)
+    except Exception as e:
+        return None, "translate request failed: %s" % e
+    if r.status_code != 200:
+        return None, "translate HTTP %s: %s" % (r.status_code, (r.text or "")[:200])
+    try:
+        content = r.json()["choices"][0]["message"]["content"]
+    except Exception:
+        return None, "translate bad response"
+    txt = (content or "").strip()
+    if txt.startswith("```"):
+        txt = re.sub(r"^```[a-zA-Z]*\s*|\s*```$", "", txt).strip()
+    parsed = None
+    try:
+        parsed = json.loads(txt)
+    except Exception:
+        m = re.search(r"\{.*\}", txt, re.S)
+        if m:
+            try:
+                parsed = json.loads(m.group(0))
+            except Exception:
+                parsed = None
+    if not isinstance(parsed, dict):
+        return None, "translate parse failed"
+    with _TR_LOCK:
+        for k, v in todo.items():
+            tr = parsed.get(k)
+            if isinstance(tr, str) and tr.strip():
+                out[k] = tr
+                _TR_CACHE[(target, v)] = tr
+            else:
+                out[k] = v
+        if len(_TR_CACHE) > 600:
+            for kk in list(_TR_CACHE.keys())[:150]:
+                _TR_CACHE.pop(kk, None)
+    return out, ""
 
 
 class ArtexBridge:
@@ -2918,6 +3139,25 @@ def api_artex_finding_traffic_detail(fid, bid):
         msg = (data or {}).get("error") if isinstance(data, dict) else None
         return jsonify({"ok": False, "error": msg or ("ARTEX HTTP %s" % st)}), 502
     return jsonify({"ok": True, "detail": data})
+
+
+@app.route("/api/artex/translate", methods=["POST"])
+def api_artex_translate():
+    """Translate finding text (EN -> Burmese) via the configured LLM endpoint."""
+    cfg = request.json or {}
+    texts = cfg.get("texts") or {}
+    target = (cfg.get("target") or "my").strip().lower()
+    if target not in ("my", "en"):
+        return jsonify({"ok": False, "error": "target must be my|en"}), 400
+    if not isinstance(texts, dict) or not texts:
+        return jsonify({"ok": False, "error": "texts object required"}), 400
+    if len(texts) > 40:
+        return jsonify({"ok": False, "error": "too many texts (max 40)"}), 400
+    clean = {str(k): str(v)[:20000] for k, v in texts.items()}
+    out, err = _translate_texts(clean, target)
+    if out is None:
+        return jsonify({"ok": False, "error": err or "translate failed"}), 502
+    return jsonify({"ok": True, "target": target, "texts": out})
 
 
 @app.route("/")
