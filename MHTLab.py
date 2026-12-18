@@ -26,7 +26,7 @@ import ssl
 import threading
 import time
 from collections import Counter, OrderedDict, deque
-from urllib.parse import urlparse, urlencode
+from urllib.parse import urlparse, urlencode, unquote_plus
 
 import requests
 from flask import Flask, jsonify, request, Response, g
@@ -1017,18 +1017,22 @@ def _brute_worker(runner, stats, stop, cfg):
             continue
 
         success = False
+        why = ""
         if success_marker:
             success = success_marker in body
+            why = 'marker "%s" ပါတယ် · HTTP %s' % (success_marker, code)
         elif fail_marker:
             success = fail_marker not in body
+            why = 'fail marker "%s" မပါဘူး · HTTP %s' % (fail_marker, code)
         else:
             still_form = _has_pw_input(body)              # quote မပါတာကိုပါ ဖမ်း
             err = any(w in body.lower()[:20000] for w in FAIL_WORDS)
             success = (not still_form) and (not err) and code in (200, 302)
+            why = 'login form မပါ / error စာသား မပါ · HTTP %s' % code
 
         if success:
-            stats.attempt(user, pwd, True, note="HIT")
-            stats.event("HIT  %s:%s" % (user, pwd))
+            stats.attempt(user, pwd, True, note=why)
+            stats.event("HIT  %s : %s — %s" % (user, pwd, why))
         else:
             stats.attempt(user, pwd, False)
 
@@ -1215,6 +1219,14 @@ PAGE = r"""<!DOCTYPE html>
   .ax-finding.clickable{cursor:pointer;padding:5px 6px;margin:0 -6px;border-radius:2px}
   .ax-finding.clickable:hover{background:rgba(0,255,156,.07)}
   .ax-finding .ax-more{color:var(--green2);font-size:10px;margin-left:6px;white-space:nowrap}
+  .ax-cred{color:var(--green);font-size:11.5px;margin-top:2px;word-break:break-all}
+  .ax-cred .ax-cred-why{color:var(--dim);font-size:10px;margin-left:6px}
+  .ax-credbox{background:#060a0d;border:1px solid rgba(0,255,156,.32);border-radius:2px;padding:9px 12px;font-size:12.5px;line-height:1.8}
+  .ax-credrow{word-break:break-all}
+  .ax-credrow b{color:var(--green)}
+  .ax-cred-sep{color:var(--dim);margin:0 2px}
+  .ax-credrow .ax-cred-why{color:var(--dim);font-size:10.5px;margin-left:8px}
+  .ax-credrow .ax-cred-bid{color:var(--blue);font-size:10px;margin-left:8px;white-space:nowrap}
   .ax-lang{display:inline-flex;border:1px solid var(--line);border-radius:2px;overflow:hidden;vertical-align:middle}
   .ax-lang button{background:transparent;border:0;color:var(--dim);font-size:10px;letter-spacing:.05em;padding:3px 9px;cursor:pointer;text-transform:none;line-height:1.5}
   .ax-lang button.on{background:rgba(0,255,156,.13);color:var(--green)}
@@ -1323,6 +1335,7 @@ PAGE = r"""<!DOCTYPE html>
        font-size:11.5px;height:118px;overflow-y:auto;color:var(--dim);line-height:1.75}
   .log div::before{content:"> ";color:#2b4237}
   .log .hit{color:var(--green);text-shadow:0 0 10px rgba(0,255,156,.4)}
+  .log .hit .hit-why{color:var(--dim);font-size:10px;margin-left:8px;text-shadow:none;font-weight:400}
   .log::-webkit-scrollbar{width:5px}
   .log::-webkit-scrollbar-thumb{background:var(--line);border-radius:2px}
   .log::-webkit-scrollbar-track{background:transparent}
@@ -1909,7 +1922,8 @@ async function poll(){
       : '<div>awaiting command</div>';
 
     $('hits').innerHTML = s.found.length
-      ? s.found.map(f => `<div class="hit">${f.user} : ${f.pass}</div>`).join('')
+      ? s.found.map(f => `<div class="hit">✔ <b>${esc(f.user)} : ${esc(f.pass)}</b>` +
+          (f.note ? `<span class="hit-why">${esc(f.note)}</span>` : '') + `</div>`).join('')
       : '<div>—</div>';
 
     if(window.__hybrid){
@@ -1919,7 +1933,7 @@ async function poll(){
         H.launched = true; window.__hybrid = null;
         if(!s.found.length){ alert('local engine မှာ credential hit မတွေ့ဘူး — ARTEX verify မလိုအပ်ပါ'); return; }
         const ax = await post('/api/artex/verify', Object.assign({}, H.cfg, {
-          hits: s.found.map(f => ({user: f.user, pass: f.pass}))
+          hits: s.found.map(f => ({user: f.user, pass: f.pass, note: f.note || ''}))
         }));
         if(!ax.ok){ alert(ax.error || 'ARTEX error'); return; }
         alert('local hit ' + s.found.length + ' ခု — ARTEX task #' + (ax.task && ax.task.id || '?') + ' က verify လုပ်ပြီး finding မှတ်မယ် — [ artex ] tab');
@@ -2112,8 +2126,10 @@ function axRender(d){
     const asset = (f.assets && f.assets.length) ? ' — ' + esc(f.assets.join(', ')) : '';
     const nm = axTrField(f.id, 'name', f.name);
     const sm = axTrField(f.id, 'summary', f.summary || '');
+    const creds = (f.creds || []).map(c => `<div class="ax-cred">✔ ${esc(c.user)} : ${esc(c.pass)}` +
+      (c.why ? `<span class="ax-cred-why">${esc(c.why)}</span>` : '') + `</div>`).join('');
     return `<div class="ax-finding clickable" data-fid="${esc(f.id)}"><span class="ax-sev ${esc(sev)}">[${esc(sev)}]</span> ${esc(nm)}${asset}<span class="ax-more">› details</span>` +
-      (sm ? `<div class="ax-sum">${esc(sm)}</div>` : '') + `</div>`;
+      (sm ? `<div class="ax-sum">${esc(sm)}</div>` : '') + creds + `</div>`;
   }).join('') + (axLang === 'my' && axTrErr ? `<div class="ax-trnote">! ${esc(axTrErr)}</div>` : '') : '<div>no findings yet</div>';
   $('axFindings').scrollTop = findTop;
 }
@@ -2246,6 +2262,12 @@ function axPaintModal(){
   const parts = [];
   const assets = (f.assets || []).map(a => a.label || a.value || a.url || a.host || '').filter(Boolean);
   if(assets.length) parts.push(`<div class="ax-sec"><h3>assets</h3><div class="ax-box">${esc(assets.join('\n'))}</div></div>`);
+  const creds = (f.creds || []);
+  if(creds.length) parts.push(`<div class="ax-sec"><h3>credentials — အလုပ်လုပ်တဲ့ username / password (${creds.length})</h3><div class="ax-credbox">` +
+    creds.map(c => `<div class="ax-credrow"><span style="color:var(--green)">✔</span> <b>${esc(c.user)}</b><span class="ax-cred-sep">/</span><b>${esc(c.pass)}</b>` +
+      (c.why ? `<span class="ax-cred-why">${esc(c.why)}</span>` : '') +
+      (c.binding ? `<span class="ax-cred-bid">traffic #${esc(c.binding)}</span>` : '') + `</div>`).join('') +
+    `</div></div>`);
   if(f.summary) parts.push(`<div class="ax-sec"><h3>summary</h3><div class="ax-box">${esc(T('summary', f.summary))}</div></div>`);
   if(f.report) parts.push(`<div class="ax-sec"><h3>report</h3><div class="ax-md">${mdToHtml(T('report', f.report))}</div></div>`);
   else parts.push(`<div class="ax-sec"><h3>report</h3><div class="ax-box">report မရှိသေးပါ</div></div>`);
@@ -2839,6 +2861,159 @@ def _artex_tasks():
     return {"tasks": out, "active": data.get("active", "")}, ""
 
 
+_CRED_PATTERNS = [
+    # (regex, needs_success_context)
+    (re.compile(r"username=([^&\s\"'<>]+)&password=([^&\s\"'<>]+)", re.I), True),
+    (re.compile(r"password=([^&\s\"'<>]+)&username=([^&\s\"'<>]+)", re.I), True),
+    (re.compile(r"username=([^\s&\"'<>]+)\s+and\s+password=([^\s,.;\"'<>)]+)", re.I), True),
+    (re.compile(r"(?<![\w/.])([A-Za-z0-9_.@-]{2,40})/([A-Za-z0-9!@#$%^&*_.\-]{4,64})\s+(?:→\s*)?(?:HTTP\s+)?200\b"), False),
+]
+_CRED_OK_WORDS = ("200", "success", "welcome", "authenticated", "logged in", "log in", "logout",
+                  "accepted", "valid", "set-cookie", "session", "redirect", "မှန်")
+_CRED_BAD_WORDS = ("401", "403", "invalid", "incorrect", "wrong", "failed", "failure", "denied",
+                   "rejected", "try again", "not match", "unknown user", "unauthorized", "forbidden",
+                   "မှား", "မမှန်")
+_BODY_USER_KEYS = ("username", "user_name", "user", "uname", "userid", "login", "email")
+_BODY_PASS_KEYS = ("password", "pass_word", "passwd", "pwd", "pass")
+
+
+def _extract_creds(text):
+    """Pull username/password pairs out of finding text (evidence/summary/report).
+    Patterns that do not carry the HTTP status need a success word nearby so that
+    failed attempts mentioned in the evidence are not reported as working pairs."""
+    out, seen = [], set()
+    if not text:
+        return out
+    for pat, need_ctx in _CRED_PATTERNS:
+        for m in pat.finditer(text):
+            if need_ctx:
+                win = text[max(0, m.start() - 90): m.end() + 170].lower()
+                bad = min([win.find(w) for w in _CRED_BAD_WORDS if w in win] or [10 ** 6])
+                ok = min([win.find(w) for w in _CRED_OK_WORDS if w in win] or [10 ** 6])
+                if ok == 10 ** 6 or bad < ok:
+                    continue
+            u = unquote_plus(m.group(1)).strip(" \t\r\n'\"`,;")
+            p = unquote_plus(m.group(2)).strip(" \t\r\n'\"`,;")
+            if not u or not p or len(u) > 64 or len(p) > 128:
+                continue
+            if u.lower().startswith("http") or "/" in u or " " in u:
+                continue
+            key = (u.lower(), p)
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append({"user": u, "pass": p})
+            if len(out) >= 8:
+                return out
+    return out
+
+
+def _parse_creds_from_body(text):
+    """Extract a username/password pair from a raw request body (form or JSON)."""
+    if not text:
+        return None
+    raw = text[:4000]
+    user, pwd = "", ""
+    for k in _BODY_USER_KEYS:
+        m = re.search(r"(?:^|[?&{,\s\"'])%s[\"']?\s*[:=]\s*[\"']?([^&\"'\s,}<>]+)" % re.escape(k), raw, re.I)
+        if m:
+            user = unquote_plus(m.group(1)).strip()
+            break
+    for k in _BODY_PASS_KEYS:
+        m = re.search(r"(?:^|[?&{,\s\"'])%s[\"']?\s*[:=]\s*[\"']?([^&\"'\s,}<>]+)" % re.escape(k), raw, re.I)
+        if m:
+            pwd = unquote_plus(m.group(1)).strip()
+            break
+    if user and pwd:
+        return user, pwd
+    return None
+
+
+def _login_success(status, body):
+    """Decide whether a captured HTTP response proves a successful login."""
+    b = body or ""
+    low = b.lower()
+    try:
+        st = int(status)
+    except Exception:
+        st = 0
+    if not (200 <= st < 400):
+        return False, "HTTP %s" % st
+    if _has_pw_input(b):
+        return False, "login form ပြန်ပါလာတယ် · HTTP %s" % st
+    hit = next((w for w in _CRED_OK_WORDS if w in low), "")
+    bad = next((w for w in _CRED_BAD_WORDS if w in low), "")
+    if bad and not hit:
+        return False, 'error စာသား "%s" ပါတယ် · HTTP %s' % (bad, st)
+    if hit:
+        return True, 'response မှာ "%s" ပါတယ် · HTTP %s' % (hit, st)
+    return True, "login form / error စာသားမပါ · HTTP %s" % st
+
+
+_CREDS_CACHE = {}   # fid -> (ts, creds list)
+_CREDS_TTL = 120
+
+
+def _proof_creds(fid, binds=None):
+    """Credential pairs confirmed by the finding's own bound proof traffic."""
+    key = str(fid)
+    now = time.time()
+    if key in _CREDS_CACHE and now - _CREDS_CACHE[key][0] < _CREDS_TTL:
+        return _CREDS_CACHE[key][1]
+    if binds is None:
+        st, data = ARTEX.call("GET", "/api/exploration/findings/%s/traffic" % requests.utils.quote(key, safe=""), timeout=8)
+        if st != 200 or not isinstance(data, dict):
+            return []
+        binds = data.get("bindings") or []
+    out, seen = [], set()
+    for b in (binds or [])[:24]:
+        s = b.get("snapshot") or {}
+        if (s.get("method") or "").upper() not in ("POST", "PUT"):
+            continue
+        try:
+            status = int(s.get("status"))
+        except Exception:
+            continue
+        if not (200 <= status < 400):
+            continue
+        bid = b.get("id")
+        st, d = ARTEX.call("GET", "/api/exploration/findings/%s/traffic/%s" % (
+            requests.utils.quote(key, safe=""), requests.utils.quote(str(bid), safe="")), timeout=8)
+        if st != 200 or not isinstance(d, dict):
+            continue
+        pair = _parse_creds_from_body(((d.get("request") or {}).get("content") or ""))
+        if not pair:
+            continue
+        ok, why = _login_success(status, ((d.get("response") or {}).get("content") or ""))
+        if not ok:
+            continue
+        u, p = pair
+        if (u.lower(), p) in seen:
+            continue
+        seen.add((u.lower(), p))
+        out.append({"user": u, "pass": p, "why": why, "status": status,
+                    "binding": bid, "url": s.get("url", "")})
+        if len(out) >= 8:
+            break
+    _CREDS_CACHE[key] = (now, out)
+    return out
+
+
+def _creds_for_finding(f, binds=None):
+    """Working credentials for a finding: bound proof traffic first, text extraction as fallback."""
+    text = " ".join([f.get("summary") or "", f.get("evidence") or "", f.get("report") or ""])
+    fid = f.get("finding_id") or f.get("id") or ""
+    authy = bool(re.search(r"credential|password|login|log in|auth|session|username|sign.?in", text, re.I))
+    if fid and (authy or binds is not None):
+        try:
+            pc = _proof_creds(fid, binds)
+        except Exception:
+            pc = []
+        if pc:
+            return pc
+    return _extract_creds(text)
+
+
 def _artex_findings(task_id=""):
     path = "/api/exploration/findings"
     if task_id:
@@ -2862,6 +3037,7 @@ def _artex_findings(task_id=""):
             "summary": (f.get("summary") or "")[:300],
             "task_id": f.get("task_id", ""),
             "assets": [a for a in assets if a][:4],
+            "creds": _creds_for_finding(f),
         })
     return out, ""
 
@@ -3019,6 +3195,7 @@ def api_artex_spray():
             "The sandbox has no direct network: curl/urllib honor HTTP(S)_PROXY, Python `requests` is NOT installed, "
             "and raw sockets fail. Do not ask the operator for help.\n"
             "If a valid credential pair is found, record it as ONE finding linked to the target asset (asset_ids) with the HTTP request/response evidence and its bound traffic_refs, and stop testing that account. "
+            "In the finding summary and evidence, explicitly state the exact username and the exact password of every pair that succeeded (write each as username / password followed by the HTTP status and the proof marker), and list the failed pairs separately with their status so the operator can tell real hits from errors. "
             "Record at most one finding for the whole spray. Stay strictly within %s; do not test other hosts or other attack classes."
             % (
                 strategy, url,
@@ -3058,7 +3235,7 @@ def api_artex_verify():
         u = str(h.get("user") or "").strip()
         p = str(h.get("pass") or "").strip()
         if u and p:
-            pairs.append((u, p))
+            pairs.append((u, p, str(h.get("note") or "").strip()))
     pairs = pairs[:30]
     if not pairs:
         return jsonify({"ok": False, "error": "no local-engine hits to verify"}), 400
@@ -3073,7 +3250,7 @@ def api_artex_verify():
         timeout_s = 0
     if timeout_s <= 0:
         timeout_s = 240
-    listing = ", ".join("%s / %s" % (u, p) for u, p in pairs)
+    listing = ", ".join("%s / %s%s" % (u, p, (" (local engine: %s)" % n) if n else "") for u, p, n in pairs)
     body = {
         "name": "MHT Lab verify · " + host,
         "description": "Verify local-engine credential hits against %s via ARTEX." % url,
@@ -3087,6 +3264,7 @@ def api_artex_verify():
             "(curl or python3 urllib — Python `requests` is NOT installed, raw sockets fail, curl/urllib honor HTTP(S)_PROXY) "
             "to confirm the pair actually authenticates. Then record exactly one finding summarising which pairs succeeded and which failed, "
             "linked to the target asset (asset_ids) with the HTTP request/response evidence and its bound traffic_refs. "
+            "In the finding summary and evidence, explicitly state the exact username and the exact password of every pair that succeeded (write each as username / password followed by the HTTP status and the proof marker), and list the failed pairs separately with their status. "
             "Do not re-run the whole username/password list — only test the reported pairs. "
             "Do not ask the operator for help. Stay strictly within %s; do not test other hosts or other attack classes."
             % (
@@ -3144,6 +3322,18 @@ def api_artex_finding_detail(fid):
     if st != 200:
         msg = (data or {}).get("error") if isinstance(data, dict) else None
         return jsonify({"ok": False, "error": msg or ("ARTEX HTTP %s" % st)}), 502
+    if isinstance(data, dict):
+        binds = None
+        try:
+            tst, tdata = ARTEX.call("GET", "/api/exploration/findings/%s/traffic" % requests.utils.quote(str(fid), safe=""), timeout=8)
+            if tst == 200 and isinstance(tdata, dict):
+                binds = tdata.get("bindings") or []
+        except Exception:
+            binds = None
+        try:
+            data["creds"] = _creds_for_finding(data, binds) if binds is not None else _creds_for_finding(data)
+        except Exception:
+            data["creds"] = _extract_creds(" ".join([data.get("summary") or "", data.get("evidence") or "", data.get("report") or ""]))
     return jsonify({"ok": True, "finding": data})
 
 
