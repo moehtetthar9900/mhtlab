@@ -16,6 +16,7 @@ Only use it on systems you have permission to test.
 """
 
 import base64
+import ipaddress
 import json
 import os
 import random
@@ -2482,6 +2483,23 @@ def api_artex_task_create():
     if st not in (200, 201):
         msg = (data or {}).get("error") if isinstance(data, dict) else None
         return jsonify({"ok": False, "error": msg or ("ARTEX HTTP %s" % st)}), 502
+    # The target typed into MHT Lab is the operator-approved scope: without
+    # this ARTEX's agent adds the host as an unapproved agent scope and every
+    # sandbox tool call fails with "egress denied: IP ... is not in task scope".
+    tid = (data or {}).get("id") if isinstance(data, dict) else None
+    scope_host = (parsed.hostname or "").strip()
+    if tid and scope_host:
+        try:
+            ipaddress.ip_address(scope_host)
+            scope_kind = "ip"
+        except ValueError:
+            scope_kind = "domain"
+        try:
+            ARTEX.call("POST", "/api/tasks/%s/scope" % requests.utils.quote(str(tid), safe=""),
+                       {"kind": scope_kind, "value": scope_host,
+                        "reason": "MHT Lab target URL approved by operator"}, timeout=10)
+        except Exception:
+            pass
     return jsonify({"ok": True, "task": data})
 
 
