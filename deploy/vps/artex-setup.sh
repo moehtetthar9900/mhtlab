@@ -85,7 +85,23 @@ mkdir -p "$ARTEX_DIR/data" "$ARTEX_DIR/keys"
 
 step "4/6  build + start (ပထမအကြိမ်ဆို မိနစ်အနည်းငယ် ကြာတယ်)"
 cd "$ARTEX_DIR"
-docker compose up -d --build
+
+# 1 GB VPS: building the image from source needs >15 GB disk and OOMs even with
+# swap. The repo ships docker-compose.ghcr.yml, which runs the published images.
+COMPOSE=(-f "$ARTEX_DIR/docker-compose.yml")
+if [[ -f "$ARTEX_DIR/docker-compose.ghcr.yml" && "${ARTEX_USE_GHCR:-auto}" != "0" ]]; then
+  if [[ "${ARTEX_USE_GHCR:-auto}" == "1" || "${MEM_MB:-0}" -lt 2000 ]]; then
+    COMPOSE=(-f "$ARTEX_DIR/docker-compose.ghcr.yml")
+    ok "GHCR image သုံးမယ် (source build မ လုပ် — disk/RAM သက်သာ)"
+  fi
+fi
+
+if [[ "${COMPOSE[*]}" == *ghcr* ]]; then
+  docker compose "${COMPOSE[@]}" --profile build-only pull
+  docker compose "${COMPOSE[@]}" up -d
+else
+  docker compose "${COMPOSE[@]}" up -d --build
+fi
 
 step "5/6  ready စောင့်နေတယ်"
 READY=""
