@@ -2985,6 +2985,8 @@ def _login_success(status, body):
         st = 0
     if not (200 <= st < 400):
         return False, "HTTP %s" % st
+    if st >= 300:
+        return True, "login redirect ပြန်တယ် · HTTP %s" % st
     if _has_pw_input(b):
         return False, "login form ပြန်ပါလာတယ် · HTTP %s" % st
     hit = next((w for w in _CRED_OK_WORDS if w in low), "")
