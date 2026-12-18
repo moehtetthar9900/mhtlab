@@ -2874,15 +2874,13 @@ _CRED_PATTERNS = [
     (re.compile(r"username=([^&\s\"'<>]+)&password=([^&\s\"'<>]+)", re.I), True),
     (re.compile(r"password=([^&\s\"'<>]+)&username=([^&\s\"'<>]+)", re.I), True),
     (re.compile(r"username=([^\s&\"'<>]+)\s+and\s+password=([^\s,.;\"'<>)]+)", re.I), True),
-    (re.compile(r"(?<![\w/.])([A-Za-z0-9_.@-]{2,40})/([A-Za-z0-9!@#$%^&*_.\-]{4,64})\s+(?:→\s*)?(?:HTTP\s+)?200\b"), False),
+    (re.compile(r"(?<![\w/.])([A-Za-z0-9_.@-]{2,40})\s*/\s*([A-Za-z0-9!@#$%^&*_.\-]{4,64})\s+(?:→\s*)?(?:returned\s+|gave\s+|with\s+|got\s+)?(?:HTTP\s+)?200\b", re.I), False),
 ]
 _CRED_OK_WORDS = ("200", "success", "welcome", "authenticated", "logged in", "log in", "logout",
                   "accepted", "valid", "set-cookie", "session", "redirect", "မှန်")
 _CRED_BAD_WORDS = ("401", "403", "invalid", "incorrect", "wrong", "failed", "failure", "denied",
                    "rejected", "try again", "not match", "unknown user", "unauthorized", "forbidden",
                    "မှား", "မမှန်")
-_BODY_USER_KEYS = ("username", "user_name", "user", "uname", "userid", "login", "email")
-_BODY_PASS_KEYS = ("password", "pass_word", "passwd", "pwd", "pass")
 
 
 def _extract_creds(text):
@@ -2917,24 +2915,63 @@ def _extract_creds(text):
     return out
 
 
+_BODY_USER_HINTS = ("username", "user_name", "uname", "userid", "user_id", "user", "login", "email", "account")
+_BODY_PASS_HINTS = ("password", "pass_word", "passwd", "pwd", "pass")
+
+
 def _parse_creds_from_body(text):
-    """Extract a username/password pair from a raw request body (form or JSON)."""
+    """Extract a username/password pair from a raw request body.
+    Handles urlencoded forms (including Yii/Laravel style names such as
+    LoginForm[username]=... which arrive percent-encoded), JSON bodies and
+    multipart form data."""
     if not text:
         return None
-    raw = text[:4000]
+    raw = text[:8000].strip()
     user, pwd = "", ""
-    for k in _BODY_USER_KEYS:
-        m = re.search(r"(?:^|[?&{,\s\"'])%s[\"']?\s*[:=]\s*[\"']?([^&\"'\s,}<>]+)" % re.escape(k), raw, re.I)
-        if m:
-            user = unquote_plus(m.group(1)).strip()
-            break
-    for k in _BODY_PASS_KEYS:
-        m = re.search(r"(?:^|[?&{,\s\"'])%s[\"']?\s*[:=]\s*[\"']?([^&\"'\s,}<>]+)" % re.escape(k), raw, re.I)
-        if m:
-            pwd = unquote_plus(m.group(1)).strip()
-            break
+    # ---- JSON body ----
+    if raw[:1] in "{[":
+        try:
+            obj = json.loads(raw)
+        except Exception:
+            obj = None
+        if isinstance(obj, dict):
+            flat = {}
+            for k, v in obj.items():
+                if isinstance(v, (str, int, float)):
+                    flat[str(k).lower()] = str(v).strip()
+            for k, v in flat.items():
+                if not v:
+                    continue
+                if not user and any(t in k for t in _BODY_USER_HINTS) and not any(t in k for t in _BODY_PASS_HINTS):
+                    user = v
+                elif not pwd and any(t in k for t in _BODY_PASS_HINTS):
+                    pwd = v
+            if user and pwd:
+                return user, pwd
+            user, pwd = "", ""
+    # ---- form / query string (percent-decoded keys) ----
+    for part in re.split(r"[&\n]", raw):
+        if "=" not in part:
+            continue
+        k, v = part.split("=", 1)
+        k = unquote_plus(k).strip().lower()
+        v = unquote_plus(v).strip()
+        if not v or len(v) > 200:
+            continue
+        if not user and any(t in k for t in _BODY_USER_HINTS) and not any(t in k for t in _BODY_PASS_HINTS):
+            user = v
+        elif not pwd and any(t in k for t in _BODY_PASS_HINTS):
+            pwd = v
     if user and pwd:
         return user, pwd
+    # ---- multipart / mixed ----
+    dec = unquote_plus(raw)
+    mu = re.search(r'name="[^"]*(?:user|login|email|account)[^"]*"[^\r\n]*\r?\n(?:[^\r\n]*\r?\n)*?([^\r\n]+)', dec, re.I)
+    mp = re.search(r'name="[^"]*(?:pass|pwd)[^"]*"[^\r\n]*\r?\n(?:[^\r\n]*\r?\n)*?([^\r\n]+)', dec, re.I)
+    if mu and mp:
+        u2, p2 = mu.group(1).strip(), mp.group(1).strip()
+        if u2 and p2 and len(u2) < 200 and len(p2) < 200:
+            return u2, p2
     return None
 
 
