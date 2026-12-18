@@ -1259,6 +1259,12 @@ PAGE = r"""<!DOCTYPE html>
   .mst.pending{color:var(--amber);border-color:rgba(255,193,77,.35);background:rgba(255,193,77,.07)}
   .mst.rejected{color:var(--red);border-color:rgba(255,51,85,.35);background:rgba(255,51,85,.07)}
   .hint::before{content:"> ";color:var(--green2)}
+  .hintbox{margin-top:8px}
+  .hint-toggle{background:transparent;border:1px solid var(--line);color:var(--green2);font:600 12px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;padding:3px 9px;border-radius:2px;cursor:pointer;transition:transform .15s,border-color .15s}
+  .hint-toggle:hover{border-color:var(--green2)}
+  .hint-toggle.open{transform:rotate(90deg);color:var(--green)}
+  .hint-body{font-size:11px;color:var(--dim);margin-top:8px;line-height:1.6;padding:7px 10px;border-left:2px solid var(--line);background:rgba(255,255,255,.02)}
+  body:not(.hints-ready) .hint{visibility:hidden}
 
   /* ---------- stats ---------- */
   .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:8px}
@@ -1436,9 +1442,10 @@ PAGE = r"""<!DOCTYPE html>
         <label>Engine</label>
         <select id="bfengine">
           <option value="local">local — fast HTTP engine</option>
-          <option value="artex">ARTEX agent — LLM driven</option>
+          <option value="artex">artex — ARTEX agent (LLM driven)</option>
+          <option value="hybrid">hybrid — local engine → ARTEX verify</option>
         </select>
-        <div class="hint" id="bfengineHint">local: site server ကနေ တိုက်ရိုက် — မြန်၊ bulk အတွက်။ ARTEX: VPS sandbox worker က run တယ် — success detection / CSRF / form logic ကို agent က ဆင်ခြင်တွေးတယ်၊ နှေးတယ်၊ LLM token ကုန်တယ်။</div>
+        <div class="hint" id="bfengineHint">local: site server ကနေ တိုက်ရိုက် — မြန်၊ bulk အတွက်။ artex: VPS sandbox worker က run တယ် — success detection / CSRF / form logic ကို agent က ဆင်ခြင်တွေးတယ်၊ နှေးတယ်၊ LLM token ကုန်တယ်။ hybrid: local engine က wordlist အကုန် မြန်မြန် စမ်းပြီး hit တွေ့ရင် ARTEX agent ကို verify + finding မှတ်ခိုင်းတယ် — hit မတွေ့ရင် ARTEX task မဖန်တီးဘူး။</div>
 
         <div class="row">
           <div>
@@ -1671,6 +1678,29 @@ function showTab(name){
 }
 document.querySelectorAll('.tab').forEach(t => t.onclick = () => showTab(t.dataset.tab));
 
+/* ---------------- collapsible hints ---------------- */
+(function initHints(){
+  document.querySelectorAll('.hint').forEach(el => {
+    if(el.id === 'axHint' || el.closest('#mList')) return;   // dynamic status lines stay visible
+    const html = el.innerHTML.trim();
+    if(!html) return;
+    const box = document.createElement('div'); box.className = 'hintbox';
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'hint-toggle'; btn.textContent = '>';
+    btn.setAttribute('aria-expanded', 'false'); btn.title = 'အသေးစိတ် ကြည့်ရန်';
+    const body = document.createElement('div'); body.className = 'hint-body'; body.innerHTML = html; body.hidden = true;
+    box.appendChild(btn); box.appendChild(body);
+    el.replaceWith(box);
+    btn.addEventListener('click', () => {
+      const open = body.hidden;
+      body.hidden = !open;
+      btn.classList.toggle('open', open);
+      btn.setAttribute('aria-expanded', String(open));
+    });
+  });
+  document.body.classList.add('hints-ready');
+})();
+
 async function post(path, data){
   const r = await apiFetch(path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data||{})});
   return r.json();
@@ -1715,16 +1745,21 @@ $('runBrute').onclick = async () => {
   };
   if(!cfg.url) return alert('Login URL ထည့်ပါ');
   if(!cfg.usernames.trim() || !cfg.passwords.trim()) return alert('username / password ထည့်ပါ');
-  if($('bfengine').value === 'artex'){
+  const engine = $('bfengine').value;
+  if(engine === 'artex'){
     const ax = await post('/api/artex/spray', cfg);
     if(!ax.ok){ return alert(ax.error || 'ARTEX error'); }
     alert('ARTEX task #' + (ax.task && ax.task.id || '?') + ' ဖန်တီးပြီ — [ artex ] tab မှာ progress / findings ကြည့်ပါ');
     showTab('artex');
     return;
   }
+  window.__hybrid = null;
   const res = await post('/api/start', cfg);
   if(!res.ok) alert(res.error);
-  else { $('stopBtn').disabled = false; }
+  else {
+    $('stopBtn').disabled = false;
+    if(engine === 'hybrid') window.__hybrid = {cfg, t0: Date.now(), wasActive: false, launched: false};
+  }
 };
 
 $('stopBtn').onclick = async () => { await post('/api/stop', {}); $('stopBtn').disabled = true; };
@@ -1831,6 +1866,22 @@ async function poll(){
     $('hits').innerHTML = s.found.length
       ? s.found.map(f => `<div class="hit">${f.user} : ${f.pass}</div>`).join('')
       : '<div>—</div>';
+
+    if(window.__hybrid){
+      const H = window.__hybrid;
+      if(s.active) H.wasActive = true;
+      else if(!H.launched && (H.wasActive || Date.now() - H.t0 > 1500)){
+        H.launched = true; window.__hybrid = null;
+        if(!s.found.length){ alert('local engine မှာ credential hit မတွေ့ဘူး — ARTEX verify မလိုအပ်ပါ'); return; }
+        const ax = await post('/api/artex/verify', Object.assign({}, H.cfg, {
+          hits: s.found.map(f => ({user: f.user, pass: f.pass}))
+        }));
+        if(!ax.ok){ alert(ax.error || 'ARTEX error'); return; }
+        alert('local hit ' + s.found.length + ' ခု — ARTEX task #' + (ax.task && ax.task.id || '?') + ' က verify လုပ်ပြီး finding မှတ်မယ် — [ artex ] tab');
+        showTab('artex');
+        return;
+      }
+    }
 
     draw(s.samples);
   }catch(e){}
@@ -2605,6 +2656,70 @@ def api_artex_spray():
                 ('the login response contains the success marker "%s" or otherwise proves a logged-in session' % marker)
                 if marker else "a logged-in session / redirect / different response from failed attempts",
                 delay, parsed.hostname or host,
+            )
+        ),
+        "timeout_seconds": timeout_s,
+    }
+    st, data = ARTEX.call("POST", "/api/tasks", body, timeout=20)
+    if st not in (200, 201):
+        msg = (data or {}).get("error") if isinstance(data, dict) else None
+        return jsonify({"ok": False, "error": msg or ("ARTEX HTTP %s" % st)}), 502
+    tid = (data or {}).get("id") if isinstance(data, dict) else None
+    _artex_approve_scope(tid, parsed)
+    return jsonify({"ok": True, "task": data})
+
+
+@app.route("/api/artex/verify", methods=["POST"])
+def api_artex_verify():
+    """Hand local-engine credential hits to ARTEX for independent verification + finding."""
+    cfg = request.json or {}
+    url = (cfg.get("url") or "").strip()
+    if not url:
+        return jsonify({"ok": False, "error": "login url required"}), 400
+    hits = cfg.get("hits") or []
+    if not isinstance(hits, list):
+        return jsonify({"ok": False, "error": "hits must be a list"}), 400
+    pairs = []
+    for h in hits:
+        if not isinstance(h, dict):
+            continue
+        u = str(h.get("user") or "").strip()
+        p = str(h.get("pass") or "").strip()
+        if u and p:
+            pairs.append((u, p))
+    pairs = pairs[:30]
+    if not pairs:
+        return jsonify({"ok": False, "error": "no local-engine hits to verify"}), 400
+    parsed = urlparse(url if "://" in url else "http://" + url)
+    host = parsed.netloc or url
+    marker = (cfg.get("success_marker") or "").strip()
+    uf = (cfg.get("user_field") or "").strip() or "auto-detect from the login form"
+    pf = (cfg.get("pass_field") or "").strip() or "auto-detect from the login form"
+    try:
+        timeout_s = int(cfg.get("timeout_seconds") or 0)
+    except Exception:
+        timeout_s = 0
+    if timeout_s <= 0:
+        timeout_s = 180
+    listing = ", ".join("%s / %s" % (u, p) for u, p in pairs)
+    body = {
+        "name": "MHT Lab verify · " + host,
+        "description": "Verify local-engine credential hits against %s via ARTEX." % url,
+        "goal": (
+            "Verify the credential pairs that MHT Lab's fast local engine already reported as valid for the login endpoint %s.\n"
+            "Reported working pairs (%d): %s\n"
+            "Login form: user field = %s, password field = %s.\n"
+            "Success detection: %s\n"
+            "For EACH reported pair: send a real login request from the sandbox "
+            "(curl or python3 urllib — Python `requests` is NOT installed, raw sockets fail, curl/urllib honor HTTP(S)_PROXY) "
+            "to confirm the pair actually authenticates. Then record one finding summarising which pairs succeeded and which failed, "
+            "with the HTTP request/response evidence. Do not re-run the whole username/password list — only test the reported pairs. "
+            "Do not ask the operator for help. Stay strictly within %s; do not test other hosts or other attack classes."
+            % (
+                url, len(pairs), listing, uf, pf,
+                ('the login response contains the success marker "%s" or otherwise proves a logged-in session' % marker)
+                if marker else "a logged-in session / redirect / different response from failed attempts",
+                parsed.hostname or host,
             )
         ),
         "timeout_seconds": timeout_s,
