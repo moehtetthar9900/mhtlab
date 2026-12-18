@@ -2874,7 +2874,7 @@ _CRED_PATTERNS = [
     (re.compile(r"username=([^&\s\"'<>]+)&password=([^&\s\"'<>]+)", re.I), True),
     (re.compile(r"password=([^&\s\"'<>]+)&username=([^&\s\"'<>]+)", re.I), True),
     (re.compile(r"username=([^\s&\"'<>]+)\s+and\s+password=([^\s,.;\"'<>)]+)", re.I), True),
-    (re.compile(r"(?<![\w/.])([A-Za-z0-9_.@-]{2,40})\s*/\s*([A-Za-z0-9!@#$%^&*_.\-]{4,64})\s+(?:→\s*)?(?:returned\s+|gave\s+|with\s+|got\s+)?(?:HTTP\s+)?200\b", re.I), False),
+    (re.compile(r"(?<![\w/.])([A-Za-z0-9_.@-]{2,40})\s*/\s*([A-Za-z0-9!@#$%^&*_.\-]{4,64})\s*(?:[-–—:→]+\s*)?(?:returned\s+|gave\s+|with\s+|got\s+)?(?:HTTP\s+)?200\b", re.I), False),
 ]
 _CRED_OK_WORDS = ("200", "success", "welcome", "authenticated", "logged in", "log in", "logout",
                   "accepted", "valid", "set-cookie", "session", "redirect", "မှန်")
