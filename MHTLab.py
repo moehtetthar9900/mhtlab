@@ -1259,6 +1259,8 @@ PAGE = r"""<!DOCTYPE html>
   .ax-lang button.on{background:rgba(0,255,156,.13);color:var(--green)}
   .ax-trnote{color:var(--amber);font-size:10.5px;margin-top:6px}
   .ax-act{margin-left:6px;padding:2px 7px;font-size:10px}
+  .ax-act.ax-del{color:#ff3355;border-color:rgba(255,51,85,.45)}
+  .ax-act.ax-del:hover{background:rgba(255,51,85,.12)}
   .ax-modal{position:fixed;inset:0;z-index:70;background:rgba(3,8,7,.84);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);display:flex;align-items:flex-start;justify-content:center;padding:28px 14px;overflow:auto}
   .ax-modal[hidden]{display:none}
   .ax-modal-card{width:min(880px,100%);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:18px 20px 22px;box-shadow:0 24px 70px rgba(0,0,0,.6)}
@@ -2159,9 +2161,9 @@ function axRender(d){
     const running = t.status === 'running' && !t.paused;
     const cls = running ? 'run' : ((t.status === 'done' || t.status === 'failed') ? 'done' : '');
     const canCtl = (t.status === 'running' || t.status === 'paused' || t.paused);
-    const act = canCtl
+    const act = (canCtl
       ? `<button class="btn-sm ax-act" data-ctl="${esc(t.id)}" data-act="${t.paused ? 'resume' : 'pause'}">${t.paused ? 'resume' : 'pause'}</button>`
-      : '';
+      : '') + `<button class="btn-sm ax-act ax-del" data-del="${esc(t.id)}" title="delete task">delete ✕</button>`;
     return `<div class="ax-task ${cls}${axSel === t.id ? ' sel' : ''}" data-tid="${esc(t.id)}">` +
       `<span class="ax-id">#${esc(t.id)}</span> <span class="ax-st">${esc(t.paused ? 'paused' : t.status)}</span> ${esc(t.name)}` +
       (total ? ` <span style="color:var(--red)">· ${total} finding${total > 1 ? 's' : ''}</span>` : '') +
@@ -2216,6 +2218,25 @@ $('url').addEventListener('input', () => { if(tab !== 'artex') $('axUrl').value 
 $('axUrl').addEventListener('input', () => { $('url').value = $('axUrl').value; });
 
 $('axTasks').onclick = async (ev) => {
+  const del = ev.target.closest('[data-del]');
+  if(del){
+    ev.stopPropagation();
+    const id = del.dataset.del;
+    if(!confirm('Task #' + id + ' ကို delete လုပ်မလား?\n\nTask ရဲ့ findings / traffic / logs အားလုံး ပျက်သွားမယ် — ပြန်မရနိုင်ဘူး။')) return;
+    del.disabled = true;
+    del.textContent = 'deleting…';
+    try{
+      const r = await apiFetch('/api/artex/tasks/' + encodeURIComponent(id), {method: 'DELETE'});
+      const j = await r.json();
+      if(!j.ok){ alert(j.error || 'delete failed'); del.disabled = false; del.textContent = 'delete ✕'; return; }
+      if(axSel === id) axSel = '';
+      await axPoll();
+    }catch(e){
+      alert('delete error: ' + (e && e.message || e));
+      del.disabled = false; del.textContent = 'delete ✕';
+    }
+    return;
+  }
   const btn = ev.target.closest('[data-ctl]');
   if(btn){
     ev.stopPropagation();
@@ -3514,6 +3535,21 @@ def api_artex_task_control(tid):
     st, data = ARTEX.call("POST", "/api/tasks/%s/control" % requests.utils.quote(str(tid), safe=""),
                           {"action": action}, timeout=10)
     if st != 200:
+        msg = (data or {}).get("error") if isinstance(data, dict) else None
+        return jsonify({"ok": False, "error": msg or ("ARTEX HTTP %s" % st)}), 502
+    return jsonify({"ok": True, "result": data})
+
+
+@app.route("/api/artex/tasks/<tid>", methods=["DELETE"])
+def api_artex_task_delete(tid):
+    q = requests.utils.quote(str(tid), safe="")
+    # best-effort pause first so the agents stop before ARTEX tears the task down
+    try:
+        ARTEX.call("POST", "/api/tasks/%s/control" % q, {"action": "pause"}, timeout=10)
+    except Exception:
+        pass
+    st, data = ARTEX.call("DELETE", "/api/tasks/%s" % q, None, timeout=90)
+    if st not in (200, 202, 204):
         msg = (data or {}).get("error") if isinstance(data, dict) else None
         return jsonify({"ok": False, "error": msg or ("ARTEX HTTP %s" % st)}), 502
     return jsonify({"ok": True, "result": data})
