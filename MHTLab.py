@@ -1525,7 +1525,7 @@ PAGE = r"""<!DOCTYPE html>
           <option value="hybrid">hybrid — local engine → ARTEX verify</option>
           <option value="artex_auto">artex auto — ARTEX ကိုယ်တိုင် username/password ဖန်တီးစမ်း</option>
         </select>
-        <div class="hint" id="bfengineHint">local: site server ကနေ တိုက်ရိုက် — မြန်၊ bulk အတွက်။ artex: VPS sandbox worker က run တယ် — success detection / CSRF / form logic ကို agent က ဆင်ခြင်တွေးတယ်၊ နှေးတယ်၊ LLM token ကုန်တယ်။ hybrid: local engine က wordlist အကုန် မြန်မြန် စမ်းပြီး hit တွေ့ရင် ARTEX agent ကို verify + finding မှတ်ခိုင်းတယ် — hit မတွေ့ရင် ARTEX task မဖန်တီးဘူး။ account တစ်ခုအတွက် password တစ်ခုမှန်သွားရင် အဲ့ account ရဲ့ ကျန်တဲ့ password တွေကို ကျော်ပြီး ဆက်မစမ်းတော့ဘူး (မှန်တဲ့ username : password ကို credentials_found မှာ မှတ်ထားတယ်)။ artex auto: wordlist မထည့်ဘဲ ARTEX agent ကိုယ်တိုင် login page ကို ကြည့်ပြီး default/weak username+password တွေကို ဖန်တီးစမ်းတယ် — တစ်ခုမှန်‌သွားတာနဲ့ ရပ်ပြီး finding + သက်သေ traffic မှတ်တယ် (၃–၆ မိနစ်လောက် ကြာနိုင်တယ်)။</div>
+        <div class="hint" id="bfengineHint">local: site server ကနေ တိုက်ရိုက် — မြန်၊ bulk အတွက်။ artex: VPS sandbox worker က run တယ် — success detection / CSRF / form logic ကို agent က ဆင်ခြင်တွေးတယ်၊ နှေးတယ်၊ LLM token ကုန်တယ်။ hybrid: local engine က wordlist အကုန် မြန်မြန် စမ်းပြီး hit တွေ့ရင် ARTEX agent ကို verify + finding မှတ်ခိုင်းတယ် — hit မတွေ့ရင် ARTEX task မဖန်တီးဘူး။ account တစ်ခုအတွက် password တစ်ခုမှန်သွားရင် အဲ့ account ရဲ့ ကျန်တဲ့ password တွေကို ကျော်ပြီး ဆက်မစမ်းတော့ဘူး (မှန်တဲ့ username : password ကို credentials_found မှာ မှတ်ထားတယ်)။ artex auto: ARTEX agent က password စာရင်းကို ကိုယ်တိုင်ဖန်တီးပြီး စမ်းတယ် — Usernames အကွက်မှာ username အစစ်တွေ ထည့်ထားရင် အားလုံးကို တစ်ခုချင်းစီ မှန်တဲ့ password ရတဲ့အထိ စမ်းတယ် (80 မှာ ရပ်မသွားဘူး၊ Max guesses အထိ)၊ username ဗလာထားရင် username တွေကိုပါ ARTEX ကိုယ်တိုင် ဖန်တီးတယ်။ တစ်ခုမှန်‌သွားတာနဲ့ အဲ့ account ကိုကျော်ပြီး finding + သက်သေ traffic မှတ်တယ် (၅–၁၅ မိနစ်လောက် ကြာနိုင်တယ်)။</div>
 
         <div class="row">
           <div>
@@ -1548,7 +1548,11 @@ PAGE = r"""<!DOCTYPE html>
         <div id="autoHintWrap" style="display:none">
           <label>Context hints (optional) — site/company name, owner, သင်သိထားတဲ့ အချက်အလက်</label>
           <input id="autohint" placeholder="" spellcheck="false">
-          <div class="hint">artex auto မှာ ARTEX ကို ဒီအချက်တွေကနေ username/password တွေ ဖန်တီးခိုင်းတယ်။ Usernames / Passwords အကွက်တွေက seed (အရင်စမ်းရမဲ့) စာရင်းအဖြစ်လည်း ထည့်လို့ရတယ် — ဗလာထားလည်း ရတယ်။</div>
+          <div class="row">
+            <div><label>Max guesses</label><input id="automax" type="number" value="1200" min="20" max="5000" step="50"></div>
+            <div><label>Timeout (s)</label><input id="autotimeout" type="number" value="900" min="120" step="60"></div>
+          </div>
+          <div class="hint">artex auto မှာ Usernames အကွက်ထဲ ထည့်ထားတဲ့ဟာတွေက <b>အစစ်အကောင့်တွေ</b>အဖြစ် သတ်မှတ်ပြီး အားလုံးကို မစမ်းဘဲ မရပ်ဘူး — ARTEX က password စာရင်းကို ကိုယ်တိုင် ဖန်တီးပြီး username တစ်ခုချင်းစီအတွက် မှန်တဲ့ password ရတဲ့အထိ (သို့) Max guesses ပြည့်တဲ့အထိ စမ်းတယ်။ Usernames ဗလာထားရင်တော့ username တွေကိုပါ ARTEX ကိုယ်တိုင် ဖန်တီးမယ်။ Passwords အကွက်က optional seed ပဲ။</div>
         </div>
 
         <div class="row">
@@ -1842,7 +1846,7 @@ $('runDdos').onclick = async () => {
 $('bfengine').onchange = () => {
   const auto = $('bfengine').value === 'artex_auto';
   $('autoHintWrap').style.display = auto ? '' : 'none';
-  $('usersLbl').textContent = auto ? 'Usernames — seed hints (optional)' : 'Usernames — တစ်ကြောင်းတစ်ယောက်';
+  $('usersLbl').textContent = auto ? 'Usernames — အစစ်အကောင့်များ (ထည့်ရင် အားလုံးကို စမ်းမယ် · ဗလာထားလည်းရ)' : 'Usernames — တစ်ကြောင်းတစ်ယောက်';
   $('passesLbl').textContent = auto ? 'Passwords — seed hints (optional)' : 'Passwords — တစ်ကြောင်းတစ်ခု';
 };
 
@@ -1865,9 +1869,14 @@ $('runBrute').onclick = async () => {
   if(!cfg.url) return alert('Login URL ထည့်ပါ');
   const engine = $('bfengine').value;
   if(engine === 'artex_auto'){
-    const ax = await post('/api/artex/autocrack', Object.assign({}, cfg, {hint: $('autohint').value}));
+    const ax = await post('/api/artex/autocrack', Object.assign({}, cfg, {
+      hint: $('autohint').value,
+      max_guesses: +$('automax').value || 1200,
+      timeout_seconds: +$('autotimeout').value || 900
+    }));
     if(!ax.ok){ return alert(ax.error || 'ARTEX error'); }
-    alert('ARTEX auto task #' + (ax.task && ax.task.id || '?') + ' ဖန်တီးပြီ — ARTEX ကိုယ်တိုင် username/password ဖန်တီးပြီး မမှန်မချင်း စမ်းမယ် — [ artex ] tab မှာ progress / findings ကြည့်ပါ' + (ax.scope_warning ? ('\n\n⚠ ' + ax.scope_warning) : ''));
+    const nUsers = (cfg.usernames || '').split('\n').filter(x => x.trim()).length;
+    alert('ARTEX auto task #' + (ax.task && ax.task.id || '?') + ' ဖန်တီးပြီ — ' + (nUsers ? (nUsers + ' ခုသော username အားလုံးကို password စာရင်းနဲ့ စမ်းမယ်') : 'username/password ကို ARTEX ကိုယ်တိုင် ဖန်တီးစမ်းမယ်') + ' — [ artex ] tab မှာ progress / findings ကြည့်ပါ' + (ax.scope_warning ? ('\n\n⚠ ' + ax.scope_warning) : ''));
     showTab('artex');
     return;
   }
@@ -3446,8 +3455,8 @@ def api_artex_autocrack():
         return jsonify({"ok": False, "error": "login url required"}), 400
     parsed = urlparse(url if "://" in url else "http://" + url)
     host = parsed.netloc or url
-    seeds_u = [u.strip() for u in (cfg.get("usernames") or "").splitlines() if u.strip()]
-    seeds_p = [p.strip() for p in (cfg.get("passwords") or "").splitlines() if p.strip()]
+    seeds_u = [u.strip() for u in (cfg.get("usernames") or "").splitlines() if u.strip()][:120]
+    seeds_p = [p.strip() for p in (cfg.get("passwords") or "").splitlines() if p.strip()][:120]
     hint = (cfg.get("hint") or "").strip()[:1200]
     try:
         delay = max(0.0, float(cfg.get("delay") or 0))
@@ -3457,40 +3466,48 @@ def api_artex_autocrack():
     uf = (cfg.get("user_field") or "").strip() or "auto-detect from the login form"
     pf = (cfg.get("pass_field") or "").strip() or "auto-detect from the login form"
     try:
-        timeout_s = int(cfg.get("timeout_seconds") or 0) or 480
+        max_guesses = int(cfg.get("max_guesses") or 0) or 1200
     except Exception:
-        timeout_s = 480
+        max_guesses = 1200
+    max_guesses = max(20, min(5000, max_guesses))
+    try:
+        timeout_s = int(cfg.get("timeout_seconds") or 0) or 900
+    except Exception:
+        timeout_s = 900
 
-    seed_lines = ""
-    if seeds_u or seeds_p:
-        seed_lines = (
-            "Operator seed hints — try these first, then expand on them: usernames (%d): %s; passwords (%d): %s.\n"
-            % (len(seeds_u), ", ".join(seeds_u[:40]) or "(none)", len(seeds_p), ", ".join(seeds_p[:60]) or "(none)")
+    if seeds_u:
+        user_block = (
+            "Operator-supplied usernames (%d) — these are REAL accounts and ALL of them must be tested; "
+            "do not skip any of them, and test ONLY these usernames: %s.\n"
+            % (len(seeds_u), ", ".join(seeds_u))
         )
-    hint_line = ("Operator context hints (use them to derive likely usernames/passwords): %s\n" % hint) if hint else ""
+    else:
+        user_block = (
+            "Usernames: invent them yourself — common defaults (admin, administrator, root, user, test, guest, demo, manager, staff) "
+            "plus any username visible on the page, the site/company/domain name, and the operator hints.\n"
+        )
+    pwd_seed = ("Operator password seeds (try these too, plus simple variations): %s.\n" % ", ".join(seeds_p)) if seeds_p else ""
+    hint_line = ("Operator context hints (use them to derive likely passwords/usernames): %s\n" % hint) if hint else ""
 
     goal = (
         "Perform an authorised weak-credential discovery test against the login endpoint %s.\n"
-        "You must invent the candidate usernames and passwords YOURSELF — the operator did not supply a wordlist, so keep guessing intelligently until a pair works or your candidate list is exhausted.\n"
-        "%s%s"
+        "%s%s%s"
         "Login form: user field = %s, password field = %s.\n"
-        "Method: start with a read-only GET of the login page (load the form — the platform requires a GET baseline before state-changing requests) and study it — form fields, CSRF token, HTML/JS/comments, visible usernames, product/company name, error messages. "
-        "Then build a ranked candidate list of at most 80 guesses: common defaults first (admin/admin, admin/password, admin/admin123, admin/123456, admin/12345678, admin/Admin@123, admin/P@ssw0rd, admin/admin@123, administrator/administrator, administrator/password, root/root, root/toor, test/test, guest/guest, demo/demo, user/user, manager/manager, staff/staff, plus those same passwords against any username found on the page); "
-        "then target-derived guesses (site/company/domain name and words from the page used as usernames and as passwords, combined with years 2024, 2025, 2026, digits 123, 1234, 1, and suffixes !, @, #, ., _ — e.g. <name>2026!, <Name>@123, <name>123); "
-        "then simple variations of any seed hints. "
-        "Run the guesses from ONE sandbox script (curl or python3 urllib) instead of one tool call per attempt — the sandbox has no direct network: curl/urllib honor HTTP(S)_PROXY, Python `requests` is NOT installed, raw sockets fail. Do not ask the operator for help. "
-        "Throttle: wait %ss between attempts; never exceed 5 requests/second.\n"
+        "Method: start with a read-only GET of the login page (load the form — the platform requires a GET baseline before state-changing requests) and study it — form fields, CSRF token, HTML/JS/comments, visible usernames, product/company name, error messages.\n"
+        "Password candidates: generate the password list YOURSELF (the operator did not supply one): common defaults first (123456, 12345678, password, Password1, Password123, admin, admin123, admin@123, Admin@123, P@ssw0rd, 123456789, 111111, abc123, qwerty, iloveyou, welcome, 1q2w3e4r, 123123, 654321, 888888, 000000, letmein, master, secret, passw0rd, test, guest, changeme, 12345, 1234, 1234567, 112233, 1qaz2wsx), then target-derived guesses (site/company/domain/owner words + years 2020-2026 + digits 123/1234/1 + suffixes !, @, #, ., _ — e.g. <name>2026!, <Name>@123, <name>123), then variations of any operator password seeds and hints. For each username in your username list, try the passwords in order until one works.\n"
+        "Keep going: do NOT stop after 80 attempts while usernames remain untested — send up to %d login attempts in total for this task (increase the script's loop/batch size and run it in chunks if needed). Run the attempts from ONE sandbox script (curl or python3 urllib) — the sandbox has no direct network: curl/urllib honor HTTP(S)_PROXY, Python `requests` is NOT installed, raw sockets fail. Do not ask the operator for help.\n"
+        "Throttle: wait %ss between attempts; never exceed 5 requests/second; if the server answers 429 or 503, slow down and retry that attempt later.\n"
         "Success detection: %s.\n"
-        "Skip solved accounts: as soon as one password succeeds for a username, stop testing that username and move on (do not keep guessing other passwords for it).\n"
+        "Skip solved accounts: as soon as one password succeeds for a username, stop testing that username and move on to the next username.\n"
         "Record exactly ONE finding linked to the target asset (asset_ids) with the HTTP request/response evidence and its bound traffic_refs. "
-        "In the finding summary and evidence, explicitly state the exact username and the exact password of every pair that succeeded (write each as username / password followed by the HTTP status and the proof marker), list the guesses that were tried, and say how many failed. "
-        "If no guess succeeds after your candidate list is exhausted, still record ONE finding stating that no weak or default credentials were found in N attempts, linked to the asset with traffic_refs for the baseline GET and a few representative failed logins, then stop. "
+        "In the finding summary and evidence, explicitly state the exact username and the exact password of every pair that succeeded (write each as username / password followed by the HTTP status and the proof marker), say how many guesses were tried per username, and how many failed. "
+        "If no guess succeeds after ALL usernames have been tested with your password list (or the %d-attempt cap is reached), record ONE finding stating that no weak credentials were found in N attempts, linked to the asset with traffic_refs for the baseline GET and a few representative failed logins, then stop. "
         "Record at most one finding. Stay strictly within %s; do not test other hosts or other attack classes."
         % (
-            url, seed_lines, hint_line, uf, pf, delay,
+            url, user_block, pwd_seed, hint_line, uf, pf, max_guesses, delay,
             ('the login response contains the success marker "%s" or otherwise proves a logged-in session' % marker)
             if marker else "a logged-in session / redirect / different response from failed attempts",
-            parsed.hostname or host,
+            max_guesses, parsed.hostname or host,
         )
     )
     body = {
