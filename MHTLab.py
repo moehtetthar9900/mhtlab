@@ -1629,7 +1629,7 @@ PAGE = r"""<!DOCTYPE html>
           <textarea id="axGoal" placeholder="blank = auto-compose an authorised assessment goal" spellcheck="false" style="min-height:74px"></textarea>
           <div class="chk"><input type="checkbox" id="axSeed"><label for="axSeed">seed first intent &nbsp;<span style="color:#2f463b">skip first planner wait</span></label></div>
           <button class="btn-run" id="axLaunch">launch autonomous pentest</button>
-          <div id="axLaunchMsg" style="margin-top:8px;font-size:11px;color:var(--dim);min-height:14px"></div>
+          <div id="axLaunchMsg" style="margin-top:8px;font-size:11px;color:var(--dim)">— ready · Target URL ထည့်ပြီး launch နှိပ်ပါ (သို့) Enter နှိပ်ပါ</div>
           <div class="hint">ဒီ card က ARTEX agent ကို <b>ကိုယ်ပိုင် goal</b> ပေးပြီး autonomous task တစ်ခု တိုက်ရိုက် launch လုပ်ဖို့ပါ — Target URL ထည့်ပြီး (Goal ဗလာထားရင်) ARTEX ကိုယ်တိုင် authorised assessment goal ရေးဆွဲပြီး recon → vuln testing → report အထိ ကိုယ်တိုင် လုပ်တယ်။ Task name / Timeout(s) / Goal ကို လိုသလို ပြင်နိုင်တယ် (Timeout 0 = default)။ Password spray / weak-credential auto-crack / verify လုပ်ချင်ရင် <b>Brute tab</b> က engine တွေကို သုံးပါ — ဒီ card က ယေဘုယျ pentest task တွေအတွက်။ Enter နှိပ်လည်း launch ဖြစ်တယ်။</div>
         </div>
       </div>
@@ -2450,11 +2450,16 @@ $('axFindings').onclick = (ev) => {
   if(row) axOpenFinding(row.dataset.fid);
 };
 
+function axLaunchSay(html){
+  const m = $('axLaunchMsg');
+  if(!m) return;
+  m.innerHTML = html || '';
+  m.style.display = html ? 'block' : 'none';
+}
 async function axLaunchTask(){
   const url = ($('axUrl').value.trim() || $('url').value.trim());
-  const msg = $('axLaunchMsg');
-  if(!url){ msg.textContent = '! Target URL ထည့်ပါ'; alert('Target URL ထည့်ပါ'); return; }
-  if(msg) msg.textContent = 'launching…';
+  if(!url){ axLaunchSay('<span style="color:var(--red)">! Target URL ထည့်ပါ</span>'); alert('Target URL ထည့်ပါ'); return; }
+  axLaunchSay('launching…');
   $('axLaunch').disabled = true;
   try{
     const res = await post('/api/artex/tasks', {
@@ -2466,18 +2471,18 @@ async function axLaunchTask(){
     });
     if(!res || !res.ok){
       const e = (res && res.error) || 'launch failed';
-      if(msg) msg.innerHTML = '<span style="color:var(--red)">! ' + esc(e) + '</span>';
+      axLaunchSay('<span style="color:var(--red)">! ' + esc(e) + '</span>');
       alert(e);
       return;
     }
     const tid = (res.task && res.task.id) || '?';
     const nm = (res.task && res.task.name) || url;
-    if(msg) msg.innerHTML = '<span style="color:var(--green)">✔ task #' + esc(tid) + ' ဖန်တီးပြီ — ' + esc(nm) + '</span>';
+    axLaunchSay('<span style="color:var(--green)">✔ task #' + esc(tid) + ' ဖန်တီးပြီ — ' + esc(nm) + '</span>');
     $('axGoal').value = '';
     axSel = '';
     await axPoll();
   }catch(e){
-    if(msg) msg.innerHTML = '<span style="color:var(--red)">! ' + esc(String(e && e.message || e)) + '</span>';
+    axLaunchSay('<span style="color:var(--red)">! ' + esc(String(e && e.message || e)) + '</span>');
     alert('launch error: ' + (e && e.message || e));
   }finally{ $('axLaunch').disabled = false; }
 }
