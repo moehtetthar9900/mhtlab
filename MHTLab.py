@@ -1619,6 +1619,8 @@ PAGE = r"""<!DOCTYPE html>
           <textarea id="axGoal" placeholder="blank = auto-compose an authorised assessment goal" spellcheck="false" style="min-height:74px"></textarea>
           <div class="chk"><input type="checkbox" id="axSeed"><label for="axSeed">seed first intent &nbsp;<span style="color:#2f463b">skip first planner wait</span></label></div>
           <button class="btn-run" id="axLaunch">launch autonomous pentest</button>
+          <div id="axLaunchMsg" style="margin-top:8px;font-size:11px;color:var(--dim);min-height:14px"></div>
+          <div class="hint">ဒီ card က ARTEX agent ကို <b>ကိုယ်ပိုင် goal</b> ပေးပြီး autonomous task တစ်ခု တိုက်ရိုက် launch လုပ်ဖို့ပါ — Target URL ထည့်ပြီး (Goal ဗလာထားရင်) ARTEX ကိုယ်တိုင် authorised assessment goal ရေးဆွဲပြီး recon → vuln testing → report အထိ ကိုယ်တိုင် လုပ်တယ်။ Task name / Timeout(s) / Goal ကို လိုသလို ပြင်နိုင်တယ် (Timeout 0 = default)။ Password spray / weak-credential auto-crack / verify လုပ်ချင်ရင် <b>Brute tab</b> က engine တွေကို သုံးပါ — ဒီ card က ယေဘုယျ pentest task တွေအတွက်။ Enter နှိပ်လည်း launch ဖြစ်တယ်။</div>
         </div>
       </div>
 
@@ -2368,9 +2370,11 @@ $('axFindings').onclick = (ev) => {
   if(row) axOpenFinding(row.dataset.fid);
 };
 
-$('axLaunch').onclick = async () => {
+async function axLaunchTask(){
   const url = ($('axUrl').value.trim() || $('url').value.trim());
-  if(!url) return alert('Target URL ထည့်ပါ');
+  const msg = $('axLaunchMsg');
+  if(!url){ msg.textContent = '! Target URL ထည့်ပါ'; alert('Target URL ထည့်ပါ'); return; }
+  if(msg) msg.textContent = 'launching…';
   $('axLaunch').disabled = true;
   try{
     const res = await post('/api/artex/tasks', {
@@ -2380,10 +2384,30 @@ $('axLaunch').onclick = async () => {
       timeout_seconds: +$('axTimeout').value || 0,
       seed_first_intent: $('axSeed').checked
     });
-    if(!res.ok) alert(res.error || 'launch failed');
-    else { $('axGoal').value = ''; axPoll(); }
+    if(!res || !res.ok){
+      const e = (res && res.error) || 'launch failed';
+      if(msg) msg.innerHTML = '<span style="color:var(--red)">! ' + esc(e) + '</span>';
+      alert(e);
+      return;
+    }
+    const tid = (res.task && res.task.id) || '?';
+    const nm = (res.task && res.task.name) || url;
+    if(msg) msg.innerHTML = '<span style="color:var(--green)">✔ task #' + esc(tid) + ' ဖန်တီးပြီ — ' + esc(nm) + '</span>';
+    $('axGoal').value = '';
+    axSel = '';
+    await axPoll();
+  }catch(e){
+    if(msg) msg.innerHTML = '<span style="color:var(--red)">! ' + esc(String(e && e.message || e)) + '</span>';
+    alert('launch error: ' + (e && e.message || e));
   }finally{ $('axLaunch').disabled = false; }
-};
+}
+$('axLaunch').onclick = axLaunchTask;
+['axUrl','axName','axTimeout','axGoal'].forEach(id => {
+  const el = $(id);
+  if(el) el.addEventListener('keydown', ev => {
+    if(ev.key === 'Enter' && !ev.shiftKey){ ev.preventDefault(); axLaunchTask(); }
+  });
+});
 
 /* ---------------- auth: Google sign-in (Firebase) + admin approval ---------------- */
 function showGate(mode, email){
