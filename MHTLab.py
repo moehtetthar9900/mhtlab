@@ -1237,6 +1237,14 @@ PAGE = r"""<!DOCTYPE html>
   .ax-task.run .ax-st{color:var(--green)}
   .ax-task.done .ax-st{color:var(--dim)}
   .ax-task.sel{background:rgba(0,255,156,.05)}
+  .ax-live-row{padding:2px 0;border-bottom:1px dashed rgba(22,35,43,.55);word-break:break-word}
+  .ax-live-row:last-child{border-bottom:none}
+  .ax-live-ts{color:var(--dim);margin-right:6px}
+  .ax-live-w{color:var(--green2);margin-right:6px}
+  .ax-live-row.tool .ax-live-t{color:var(--green)}
+  .ax-live-row.err .ax-live-t{color:#ff3355}
+  .ax-live-row.res .ax-live-t{color:var(--amber)}
+  .ax-live-row.sys .ax-live-t{color:var(--dim)}
   .ax-sev{font-weight:700;text-transform:uppercase;font-size:10px;letter-spacing:.06em}
   .ax-sev.critical,.ax-sev.high{color:var(--red)}
   .ax-sev.medium{color:var(--amber)}
@@ -1630,7 +1638,15 @@ PAGE = r"""<!DOCTYPE html>
         <div class="card">
           <h2>artex_tasks</h2>
           <div class="log" id="axTasks" style="height:196px"><div>—</div></div>
-          <div class="hint">Task ကို click ရင် findings ကို အဲ့ task အတွက်ပဲ စစ်ပြတယ်။ pause / resume ကို inline နှိပ်လို့ရတယ်။</div>
+          <div class="hint">Task ကို click ရင် findings ကို အဲ့ task အတွက်ပဲ စစ်ပြတယ်။ pause / resume / delete ကို inline နှိပ်လို့ရတယ်။</div>
+        </div>
+        <div class="card" style="margin-top:14px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px">
+            <h2 style="margin-bottom:0">artex_live</h2>
+            <span id="axLiveTask" style="font-size:10px;color:var(--dim);text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:62%">—</span>
+          </div>
+          <div class="log" id="axLive" style="height:132px;overflow-y:auto;font-size:10.5px;line-height:1.55"><div style="color:var(--dim)">no running task</div></div>
+          <div class="hint">Run နေတဲ့ task (သို့) ရွေးထားတဲ့ task ရဲ့ ARTEX agent လက်ရှိ လုပ်ဆောင်ချက် — ဘယ် tool နဲ့ ဘာကို စမ်းနေလဲ / ဘာတွေ့ထားလဲ။ ၄ စက္ကန့်တစ်ခါ refresh ဖြစ်တယ်၊ scroll ဆွဲကြည့်လို့ရတယ်။ Result ထွက်ရင် artex_findings မှာ ပေါ်တယ်။</div>
         </div>
         <div class="card" style="margin-top:14px">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:16px">
@@ -2136,6 +2152,48 @@ function axPaintPill(s){
     : 'artex off';
 }
 
+let axLiveBusy = false, axLiveSig = '', axLiveFor = '';
+function axLivePick(ts){
+  if(!ts || !ts.length) return null;
+  if(axSel){ const s = ts.find(t => String(t.id) === String(axSel)); if(s) return s; }
+  return ts.find(t => t.status === 'running' && !t.paused)
+      || ts.find(t => t.status === 'running')
+      || ts.find(t => t.status === 'created')
+      || ts[0];
+}
+async function axSyncLive(ts){
+  const t = axLivePick(ts);
+  const head = $('axLiveTask'), box = $('axLive');
+  if(!head || !box) return;
+  if(!t){ head.textContent = '—'; if(box.dataset.init !== '1'){ box.innerHTML = '<div style="color:var(--dim)">no running task</div>'; box.dataset.init = '1'; } return; }
+  const tid = String(t.id);
+  head.innerHTML = `<span style="color:var(--green2)">#${esc(tid)}</span> ${esc(t.paused ? 'paused' : t.status)} · ${esc((t.name || '').slice(0, 44))}`;
+  if(axLiveBusy) return;
+  axLiveBusy = true;
+  try{
+    const r = await apiFetch('/api/artex/tasks/' + encodeURIComponent(tid) + '/activity?limit=150');
+    const d = await r.json();
+    if(!d || !d.ok) return;
+    const items = d.items || [];
+    const sig = tid + '|' + items.length + '|' + (items.length ? items[items.length - 1].seq : 0);
+    if(sig === axLiveSig) return;
+    axLiveSig = sig;
+    const switched = axLiveFor !== tid;
+    axLiveFor = tid;
+    const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 48;
+    const prevTop = box.scrollTop;
+    box.innerHTML = items.length ? items.map(a => {
+      const cls = a.is_error ? 'err' : (a.kind === 'tool_use' ? 'tool' : ((a.kind === 'result' || a.kind === 'round') ? 'res' : (a.kind === 'text' ? '' : 'sys')));
+      const tsShort = String(a.ts || '').replace('T', ' ').slice(11, 19);
+      return `<div class="ax-live-row ${cls}"><span class="ax-live-ts">${esc(tsShort)}</span>` +
+        (a.worker ? `<span class="ax-live-w">${esc(a.worker)}</span>` : '') +
+        `<span class="ax-live-t">${esc(a.text || '')}</span></div>`;
+    }).join('') : '<div style="color:var(--dim)">waiting for the agent to start…</div>';
+    box.scrollTop = (switched || nearBottom) ? box.scrollHeight : prevTop;
+  }catch(e){}
+  finally{ axLiveBusy = false; }
+}
+
 function axRender(d){
   axData = d;
   const s = d.status || {};
@@ -2185,6 +2243,7 @@ function axRender(d){
       (sm ? `<div class="ax-sum">${esc(sm)}</div>` : '') + creds + `</div>`;
   }).join('') + (axLang === 'my' && axTrErr ? `<div class="ax-trnote">! ${esc(axTrErr)}</div>` : '') : '<div>no findings yet</div>';
   $('axFindings').scrollTop = findTop;
+  axSyncLive(ts);
 }
 
 async function axPoll(){
@@ -3553,6 +3612,53 @@ def api_artex_task_delete(tid):
         msg = (data or {}).get("error") if isinstance(data, dict) else None
         return jsonify({"ok": False, "error": msg or ("ARTEX HTTP %s" % st)}), 502
     return jsonify({"ok": True, "result": data})
+
+
+@app.route("/api/artex/tasks/<tid>/activity")
+def api_artex_task_activity(tid):
+    """Compact live activity feed for one ARTEX task (what the agent is doing now)."""
+    q = requests.utils.quote(str(tid), safe="")
+    try:
+        limit = max(10, min(300, int(request.args.get("limit") or 150)))
+    except Exception:
+        limit = 150
+    st, data = ARTEX.call("GET", "/api/exploration/activity?task=%s&limit=%d" % (q, limit), timeout=12)
+    if st != 200:
+        msg = (data or {}).get("error") if isinstance(data, dict) else None
+        return jsonify({"ok": False, "error": msg or ("ARTEX HTTP %s" % st), "items": []}), 502
+    raw = (data or {}).get("items") or []
+    items = []
+    for a in raw:
+        if not isinstance(a, dict):
+            continue
+        kind = str(a.get("kind") or "")
+        if kind in ("usage", "tool_result"):
+            continue
+        summ = str(a.get("summary") or "").strip()
+        tool = str(a.get("tool") or "")
+        if kind == "tool_use":
+            text = (tool + "  " + summ) if summ else tool
+        elif kind == "result":
+            text = summ or "run finished"
+        elif kind == "round":
+            text = summ or "round"
+        elif kind == "text":
+            text = summ
+        else:
+            text = summ or kind
+        text = re.sub(r"\s+", " ", text).strip()
+        if len(text) > 420:
+            text = text[:417] + "…"
+        items.append({
+            "seq": a.get("seq") if a.get("seq") is not None else a.get("id"),
+            "ts": a.get("ts") or "",
+            "worker": a.get("worker") or "",
+            "kind": kind,
+            "tool": tool,
+            "is_error": bool(a.get("is_error")),
+            "text": text,
+        })
+    return jsonify({"ok": True, "task": str(tid), "items": items, "cursor": (data or {}).get("cursor")})
 
 
 @app.route("/api/artex/findings")
