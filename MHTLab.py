@@ -1547,7 +1547,7 @@ PAGE = r"""<!DOCTYPE html>
 
         <div id="autoHintWrap" style="display:none">
           <label>Context hints (optional) — site/company name, owner, သင်သိထားတဲ့ အချက်အလက်</label>
-          <input id="autohint" placeholder="ဥပမာ: socialfastmm.com · owner moehtetthar · 2026 · admin panel" spellcheck="false">
+          <input id="autohint" placeholder="" spellcheck="false">
           <div class="hint">artex auto မှာ ARTEX ကို ဒီအချက်တွေကနေ username/password တွေ ဖန်တီးခိုင်းတယ်။ Usernames / Passwords အကွက်တွေက seed (အရင်စမ်းရမဲ့) စာရင်းအဖြစ်လည်း ထည့်လို့ရတယ် — ဗလာထားလည်း ရတယ်။</div>
         </div>
 
@@ -1645,7 +1645,7 @@ PAGE = r"""<!DOCTYPE html>
             <h2 style="margin-bottom:0">artex_live</h2>
             <span id="axLiveTask" style="font-size:10px;color:var(--dim);text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:62%">—</span>
           </div>
-          <div class="log" id="axLive" style="height:132px;overflow-y:auto;font-size:10.5px;line-height:1.55"><div style="color:var(--dim)">no running task</div></div>
+          <div class="log" id="axLive" style="height:auto;min-height:34px;max-height:150px;overflow-y:auto;font-size:10.5px;line-height:1.55"><div style="color:var(--dim)">no running task</div></div>
           <div class="hint">Run နေတဲ့ task (သို့) ရွေးထားတဲ့ task ရဲ့ ARTEX agent လက်ရှိ လုပ်ဆောင်ချက် — ဘယ် tool နဲ့ ဘာကို စမ်းနေလဲ / ဘာတွေ့ထားလဲ။ ၄ စက္ကန့်တစ်ခါ refresh ဖြစ်တယ်၊ scroll ဆွဲကြည့်လို့ရတယ်။ Result ထွက်ရင် artex_findings မှာ ပေါ်တယ်။</div>
         </div>
         <div class="card" style="margin-top:14px">
